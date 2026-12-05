@@ -1,12 +1,12 @@
 #!/bin/bash
-# PenBus 手工打包（无 Gradle）：aapt2 -> javac -> d8 -> zip(arsc stored) -> zipalign -> apksigner
-# 专用 keystore: signing/penbus.jks（不用 debug key，避免 VM 替换后签名变化）
+# Cbus 手工打包（无 Gradle）：aapt2 -> javac -> d8 -> zip(arsc stored) -> zipalign -> apksigner
+# 专用 keystore: signing/cbus.jks（不用 debug key，避免 VM 替换后签名变化）
 set -e
 export JAVA_HOME=~/jdk-17.0.21+9
 export PATH=$JAVA_HOME/bin:$PATH
 SDK=~/android-sdk
 BT=$SDK/build-tools/33.0.2
-PROJ=~/workspace/penbus
+PROJ=~/workspace/cbus
 OUT=$PROJ/build-out
 rm -rf "$OUT"
 mkdir -p "$OUT/compiled" "$OUT/gen" "$OUT/classes" "$OUT/dex"
@@ -19,8 +19,8 @@ mkdir -p "$OUT/compiled" "$OUT/gen" "$OUT/classes" "$OUT/dex"
   --java "$OUT/gen" \
   --min-sdk-version 21 \
   --target-sdk-version 25 \
-  --version-code 5 \
-  --version-name 1.4 \
+  --version-code 6 \
+  --version-name 1.5 \
   --auto-add-overlay \
   -R "$OUT/compiled/res.zip"
 echo "LINK OK"
@@ -47,10 +47,10 @@ zip -qr0 ../unsigned.apk resources.arsc
 zip -qr ../unsigned.apk . -x resources.arsc
 cd ..
 "$BT/zipalign" -f -p 4 unsigned.apk aligned.apk
-"$BT/apksigner" sign --ks "$PROJ/signing/penbus.jks" \
+"$BT/apksigner" sign --ks "$PROJ/signing/cbus.jks" \
   --ks-pass file:"$PROJ/signing/keystore-password.txt" \
   --key-pass file:"$PROJ/signing/key-password.txt" \
-  --out "$PROJ/PenBus.apk" aligned.apk
-"$BT/apksigner" verify "$PROJ/PenBus.apk"
+  --out "$PROJ/Cbus.apk" aligned.apk
+"$BT/apksigner" verify "$PROJ/Cbus.apk"
 echo "SIGNED OK"
-ls -lh "$PROJ/PenBus.apk"
+ls -lh "$PROJ/Cbus.apk"
