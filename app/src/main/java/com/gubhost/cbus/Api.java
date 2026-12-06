@@ -36,7 +36,7 @@ public class Api {
             conn = (HttpURLConnection) url.openConnection();
             conn.setConnectTimeout(10000);
             conn.setReadTimeout(20000);
-            conn.setRequestProperty("User-Agent", "Cbus/1.6 (Android)");
+            conn.setRequestProperty("User-Agent", "Cbus/1.7 (Android)");
             conn.setRequestProperty("Accept", "application/json");
             int code = conn.getResponseCode();
             BufferedReader br = new BufferedReader(new InputStreamReader(

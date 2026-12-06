@@ -2,19 +2,18 @@ package com.gubhost.cbus;
 
 import android.app.Activity;
 import android.content.pm.ActivityInfo;
-import android.content.res.Configuration;
 import android.graphics.Color;
-import android.text.TextUtils;
 import android.graphics.Typeface;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.text.TextUtils;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.ListView;
+import android.widget.RelativeLayout;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -25,18 +24,24 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+// 车来了式横向线路条：站点沿一条横线排开，车在对应站上方，点站名改目标站，⇄ 换方向
 public class LineActivity extends Activity {
     private String lineId, lineName, endSn, stationId, stationName;
     private int targetOrder;
     private double lat, lng;
     private TextView titleTv, etaTv;
-    private ListView listView;
-    private StationAdapter adapter;
-    private final List<String> rows = new ArrayList<String>();
-    private final List<Boolean> highlights = new ArrayList<Boolean>();
+    private Button dirBtn;
+    private HorizontalScrollView stripScroll;
+    private LinearLayout strip;
+    private String reverseLineId, reverseEndSn;
+    private JSONArray stationsCache;
+    private final Map<Integer, JSONObject> busAtCache = new HashMap<Integer, JSONObject>();
+    private final List<View> nodeViews = new ArrayList<View>();
     private final Handler handler = new Handler();
     private boolean loading = false;
     private boolean watchMode = false;
+    private int pending = 0; // 并行请求计数：detail + realtime 各算一个
+    private boolean switchPending = false; // 换方向后，等 detail 回来再按站名定目标站
 
     private int dp(int v) {
         return (int) (v * getResources().getDisplayMetrics().density);
@@ -72,18 +77,28 @@ public class LineActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setBackgroundColor(Color.rgb(13, 71, 161));
-        header.setPadding(10, 6, 10, 6);
+        header.setPadding(watchMode ? dp(8) : 10, watchMode ? dp(4) : 6, watchMode ? dp(8) : 10, watchMode ? dp(4) : 6);
         titleTv = new TextView(this);
-        titleTv.setTextSize(watchMode ? 16 : 20);
+        titleTv.setTextSize(watchMode ? 13 : 20);
         titleTv.setSingleLine(true);
         titleTv.setEllipsize(TextUtils.TruncateAt.END);
         titleTv.setTypeface(Typeface.DEFAULT_BOLD);
         titleTv.setTextColor(Color.WHITE);
         titleTv.setText(lineName + " 路 → " + endSn);
         header.addView(titleTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        dirBtn = new Button(this);
+        dirBtn.setText("⇄ 换方向");
+        if (watchMode) dirBtn.setTextSize(12);
+        dirBtn.setBackgroundColor(Color.rgb(21, 101, 192));
+        dirBtn.setTextColor(Color.WHITE);
+        dirBtn.setVisibility(View.GONE); // 有反向线路才显示
+        dirBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { switchDirection(); }
+        });
+        header.addView(dirBtn);
         Button back = new Button(this);
         back.setText("返回");
-        if (watchMode) back.setTextSize(14);
+        if (watchMode) back.setTextSize(12);
         back.setBackgroundColor(Color.rgb(21, 101, 192));
         back.setTextColor(Color.WHITE);
         back.setOnClickListener(new View.OnClickListener() {
@@ -92,37 +107,49 @@ public class LineActivity extends Activity {
         header.addView(back);
         Button refresh = new Button(this);
         refresh.setText("刷新");
-        if (watchMode) refresh.setTextSize(14);
+        if (watchMode) refresh.setTextSize(12);
         refresh.setBackgroundColor(Color.rgb(21, 101, 192));
         refresh.setTextColor(Color.WHITE);
         refresh.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { load(); }
+            @Override public void onClick(View v) { load(true); }
         });
         header.addView(refresh);
         root.addView(header);
 
         etaTv = new TextView(this);
-        etaTv.setTextSize(watchMode ? 15 : 17);
+        etaTv.setTextSize(watchMode ? 12 : 17);
         etaTv.setTextColor(Color.rgb(0, 90, 160));
         etaTv.setText("正在加载…");
         root.addView(etaTv);
 
-        listView = new ListView(this);
-        adapter = new StationAdapter();
-        listView.setAdapter(adapter);
-        root.addView(listView, new LinearLayout.LayoutParams(
+        // 横向线路条：HorizontalScrollView 里一排站点节点
+        stripScroll = new HorizontalScrollView(this);
+        stripScroll.setHorizontalScrollBarEnabled(true);
+        strip = new LinearLayout(this);
+        strip.setOrientation(LinearLayout.HORIZONTAL);
+        strip.setPadding(0, dp(4), 0, dp(4));
+        stripScroll.addView(strip, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(stripScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
+        TextView hintTv = new TextView(this);
+        hintTv.setTextSize(watchMode ? 11 : 13);
+        hintTv.setTextColor(Color.DKGRAY);
+        hintTv.setGravity(Gravity.CENTER);
+        hintTv.setText("点站名改目标站 · 左右滑动看全线");
+        root.addView(hintTv);
+
         setContentView(root);
-        load();
+        load(true);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         handler.removeCallbacks(tick);
-        // 手表不自动刷新，省电
-        if (!watchMode) handler.postDelayed(tick, 30000);
+        // 笔和手表都是每 30 秒自动刷新，只在页面可见时跑
+        handler.postDelayed(tick, 30000);
     }
 
     @Override
@@ -132,55 +159,190 @@ public class LineActivity extends Activity {
     }
 
     private final Runnable tick = new Runnable() {
-        @Override public void run() { load(); handler.postDelayed(this, 30000); }
+        @Override public void run() { load(true); handler.postDelayed(this, 30000); }
     };
 
-    private void load() {
+    private void done() {
+        if (--pending <= 0) {
+            pending = 0;
+            loading = false;
+        }
+    }
+
+    // 换方向：用 detail 返回的反向线路 id；目标站按站名（同名站 sId 也相同）在新方向里找
+    private void switchDirection() {
+        if (reverseLineId == null || reverseLineId.isEmpty()) return;
+        lineId = reverseLineId;
+        endSn = reverseEndSn;
+        reverseLineId = null;
+        reverseEndSn = null;
+        dirBtn.setVisibility(View.GONE);
+        titleTv.setText(lineName + " 路 → " + endSn);
+        etaTv.setText("正在加载…");
+        switchPending = true;
+        load(false); // 先只拉 detail，目标站定下来再拉 realtime
+    }
+
+    private void load(final boolean etaParallel) {
         if (loading) return;
         loading = true;
+        pending = etaParallel ? 2 : 1;
         String detailPath = "/v1/lines/detail?city_id=" + Api.CITY_ID
                 + "&line_id=" + Api.enc(lineId) + "&lat=" + lat + "&lng=" + lng;
         Api.fetch(this, detailPath, new Api.Callback() {
             @Override
             public void onOk(JSONObject obj) {
                 try {
-                    JSONArray stations = obj.getJSONArray("stations");
+                    stationsCache = obj.getJSONArray("stations");
                     JSONArray buses = obj.optJSONArray("buses");
-                    Map<Integer, JSONObject> busAt = new HashMap<Integer, JSONObject>();
+                    busAtCache.clear();
                     if (buses != null) {
                         for (int i = 0; i < buses.length(); i++) {
                             JSONObject b = buses.getJSONObject(i);
-                            busAt.put(b.optInt("order"), b);
+                            busAtCache.put(b.optInt("order"), b);
                         }
                     }
-                    rows.clear();
-                    highlights.clear();
-                    for (int i = 0; i < stations.length(); i++) {
-                        JSONObject s = stations.getJSONObject(i);
-                        int order = s.optInt("order");
-                        StringBuilder sb = new StringBuilder();
-                        sb.append(order).append(". ").append(s.optString("sn"));
-                        if (order == targetOrder) sb.append("  ← 我在这站");
-                        JSONObject b = busAt.get(order);
-                        if (b != null) {
-                            sb.append("   🚌 ").append(b.optString("busId"));
-                            sb.append(Api.capacityText(b.optInt("capacity", -1)));
-                        }
-                        rows.add(sb.toString());
-                        highlights.add(order == targetOrder || b != null);
+                    JSONObject rev = obj.optJSONObject("reverseDirection");
+                    if (rev != null && rev.optString("lineId", "").length() > 0) {
+                        reverseLineId = rev.optString("lineId");
+                        reverseEndSn = rev.optString("endSn");
+                        dirBtn.setVisibility(View.VISIBLE);
+                    } else {
+                        reverseLineId = null;
+                        dirBtn.setVisibility(View.GONE);
                     }
-                    adapter.notifyDataSetChanged();
-                    if (targetOrder > 0) listView.setSelection(Math.max(0, targetOrder - 3));
+                    if (switchPending) {
+                        switchPending = false;
+                        // 按站名找目标站（反向站 sId 与正向相同，站名一定相同）
+                        boolean found = false;
+                        for (int i = 0; i < stationsCache.length(); i++) {
+                            JSONObject s = stationsCache.getJSONObject(i);
+                            if (stationName.equals(s.optString("sn"))
+                                    || stationId.equals(s.optString("sId"))) {
+                                targetOrder = s.optInt("order");
+                                stationId = s.optString("sId");
+                                stationName = s.optString("sn");
+                                found = true;
+                                break;
+                            }
+                        }
+                        if (!found) targetOrder = obj.optInt("targetOrder", targetOrder);
+                        pending++; // 再拉一次 realtime
+                        loadEta();
+                    }
+                    renderStrip();
                 } catch (Exception e) {
                     etaTv.setText(watchMode ? "站点数据解析失败" : "站点数据解析失败：" + e.getMessage());
                 }
-                loadEta();
+                done();
             }
 
             @Override
             public void onErr(String msg) {
-                loading = false;
+                switchPending = false;
                 etaTv.setText(watchMode ? "加载失败，请检查网络" : "加载失败：" + msg);
+                done();
+            }
+        });
+        if (etaParallel) loadEta();
+    }
+
+    private void renderStrip() {
+        if (stationsCache == null) return;
+        strip.removeAllViews();
+        nodeViews.clear();
+        final int nodeW = watchMode ? dp(56) : dp(72);
+        int targetIdx = -1;
+        for (int i = 0; i < stationsCache.length(); i++) {
+            try {
+                final JSONObject s = stationsCache.getJSONObject(i);
+                final int order = s.optInt("order");
+                final boolean isTarget = order == targetOrder;
+                if (isTarget) targetIdx = i;
+                JSONObject b = busAtCache.get(order);
+
+                LinearLayout node = new LinearLayout(LineActivity.this);
+                node.setOrientation(LinearLayout.VERTICAL);
+                node.setGravity(Gravity.CENTER_HORIZONTAL);
+                node.setPadding(dp(2), 0, dp(2), 0);
+                node.setTag(s);
+                node.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        targetOrder = order;
+                        stationId = s.optString("sId");
+                        stationName = s.optString("sn");
+                        renderStrip();
+                        if (!loading) loadEta();
+                    }
+                });
+
+                // 车标区：🚌 + 车号（有车才显示），固定高度保证横线对齐
+                LinearLayout busBox = new LinearLayout(LineActivity.this);
+                busBox.setOrientation(LinearLayout.VERTICAL);
+                busBox.setGravity(Gravity.CENTER_HORIZONTAL);
+                TextView busIcon = new TextView(LineActivity.this);
+                busIcon.setTextSize(watchMode ? 13 : 16);
+                busIcon.setGravity(Gravity.CENTER);
+                busIcon.setText(b != null ? "🚌" : "");
+                busBox.addView(busIcon);
+                TextView busIdTv = new TextView(LineActivity.this);
+                busIdTv.setTextSize(watchMode ? 10 : 12);
+                busIdTv.setGravity(Gravity.CENTER);
+                busIdTv.setSingleLine(true);
+                busIdTv.setText(b != null ? b.optString("busId") : "");
+                busIdTv.setTextColor(Color.rgb(21, 101, 192));
+                busBox.addView(busIdTv);
+                node.addView(busBox, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, watchMode ? dp(30) : dp(36)));
+
+                // 圆点行：整段横线 + 圆点压在线上
+                RelativeLayout dotRow = new RelativeLayout(LineActivity.this);
+                View line = new View(LineActivity.this);
+                line.setBackgroundColor(Color.rgb(21, 101, 192));
+                RelativeLayout.LayoutParams lineLp = new RelativeLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(3));
+                lineLp.addRule(RelativeLayout.CENTER_VERTICAL);
+                dotRow.addView(line, lineLp);
+                TextView dot = new TextView(LineActivity.this);
+                dot.setText("●");
+                dot.setTextSize(watchMode ? 14 : 18);
+                dot.setTextColor(isTarget ? Color.rgb(180, 0, 0) : Color.rgb(21, 101, 192));
+                RelativeLayout.LayoutParams dotLp = new RelativeLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                dotLp.addRule(RelativeLayout.CENTER_IN_PARENT);
+                dotRow.addView(dot, dotLp);
+                node.addView(dotRow, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(18)));
+
+                // 站名
+                TextView nameTv = new TextView(LineActivity.this);
+                nameTv.setText(s.optString("sn"));
+                nameTv.setTextSize(watchMode ? 12 : 14);
+                nameTv.setGravity(Gravity.CENTER);
+                nameTv.setMaxLines(2);
+                nameTv.setEllipsize(TextUtils.TruncateAt.END);
+                nameTv.setTextColor(isTarget ? Color.rgb(180, 0, 0) : Color.BLACK);
+                nameTv.setTypeface(isTarget ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                node.addView(nameTv, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                strip.addView(node, new LinearLayout.LayoutParams(nodeW, ViewGroup.LayoutParams.WRAP_CONTENT));
+                nodeViews.add(node);
+            } catch (Exception ignored) {
+            }
+        }
+        if (targetIdx >= 0) scrollToNode(targetIdx);
+    }
+
+    private void scrollToNode(final int idx) {
+        stripScroll.post(new Runnable() {
+            @Override
+            public void run() {
+                if (idx < 0 || idx >= nodeViews.size()) return;
+                View v = nodeViews.get(idx);
+                int x = v.getLeft() + v.getWidth() / 2 - stripScroll.getWidth() / 2;
+                stripScroll.smoothScrollTo(Math.max(0, x), 0);
             }
         });
     }
@@ -194,11 +356,11 @@ public class LineActivity extends Activity {
         Api.fetch(this, rtPath, new Api.Callback() {
             @Override
             public void onOk(JSONObject obj) {
-                loading = false;
                 try {
                     JSONArray buses = obj.optJSONArray("buses");
                     if (buses == null || buses.length() == 0) {
                         etaTv.setText("开往 " + stationName + " 方向暂无车辆");
+                        done();
                         return;
                     }
                     // buses are ordered far->near in upstream; nearest = smallest distanceToWaitStn
@@ -229,34 +391,14 @@ public class LineActivity extends Activity {
                 } catch (Exception e) {
                     etaTv.setText("到站数据解析失败");
                 }
+                done();
             }
 
             @Override
             public void onErr(String msg) {
-                loading = false;
                 etaTv.setText(watchMode ? "到站刷新失败，请检查网络" : "到站刷新失败：" + msg);
+                done();
             }
         });
-    }
-
-    private class StationAdapter extends ArrayAdapter<String> {
-        StationAdapter() { super(LineActivity.this, 0, rows); }
-
-        @Override
-        public View getView(int position, View convertView, ViewGroup parent) {
-            TextView tv;
-            if (convertView == null) {
-                tv = new TextView(LineActivity.this);
-                tv.setTextSize(16);
-                tv.setPadding(10, 6, 10, 6);
-            } else {
-                tv = (TextView) convertView;
-            }
-            tv.setText(rows.get(position));
-            boolean hl = highlights.get(position);
-            tv.setTextColor(hl ? Color.rgb(180, 0, 0) : Color.BLACK);
-            tv.setTypeface(hl ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            return tv;
-        }
     }
 }

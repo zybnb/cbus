@@ -53,18 +53,18 @@ public class SearchActivity extends Activity {
         input = new EditText(this);
         input.setHint("输入站点名，如：平湖、山厦、华强北");
         input.setSingleLine(true);
-        input.setTextSize(watchMode ? 16 : 17);
+        input.setTextSize(watchMode ? 14 : 17);
         row.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         Button go = new Button(this);
         go.setText("搜索");
-        if (watchMode) go.setTextSize(14);
+        if (watchMode) go.setTextSize(12);
         go.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { search(); }
         });
         row.addView(go);
         Button back = new Button(this);
         back.setText("返回");
-        if (watchMode) back.setTextSize(14);
+        if (watchMode) back.setTextSize(12);
         back.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { finish(); }
         });
@@ -72,7 +72,7 @@ public class SearchActivity extends Activity {
         root.addView(row);
 
         hintTv = new TextView(this);
-        hintTv.setTextSize(watchMode ? 12 : 13);
+        hintTv.setTextSize(watchMode ? 11 : 13);
         hintTv.setTextColor(Color.DKGRAY);
         hintTv.setText("点一个公交站设为我的站点。地铁站暂无实时数据，不能选。");
         root.addView(hintTv);
@@ -82,7 +82,7 @@ public class SearchActivity extends Activity {
             @Override
             public View getView(int position, View convertView, ViewGroup parent) {
                 View v = super.getView(position, convertView, parent);
-                if (v instanceof TextView) ((TextView) v).setTextSize(watchMode ? 16 : 17);
+                if (v instanceof TextView) ((TextView) v).setTextSize(watchMode ? 14 : 17);
                 return v;
             }
         };

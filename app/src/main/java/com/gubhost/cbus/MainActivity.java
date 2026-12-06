@@ -100,7 +100,7 @@ public class MainActivity extends Activity {
         root.setPadding(dp(24), dp(8), dp(24), dp(8));
 
         stationTv = new TextView(this);
-        stationTv.setTextSize(18);
+        stationTv.setTextSize(16);
         stationTv.setTypeface(Typeface.DEFAULT_BOLD);
         stationTv.setTextColor(Color.WHITE);
         stationTv.setText("定位中…");
@@ -113,7 +113,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         statusTv = new TextView(this);
-        statusTv.setTextSize(12);
+        statusTv.setTextSize(11);
         statusTv.setSingleLine(true);
         statusTv.setEllipsize(TextUtils.TruncateAt.END);
         statusTv.setGravity(Gravity.CENTER);
@@ -138,22 +138,25 @@ public class MainActivity extends Activity {
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         Button refreshBtn = new Button(this);
         refreshBtn.setText("刷新");
-        refreshBtn.setTextSize(16);
+        refreshBtn.setTextSize(13);
         styleHeaderBtn(refreshBtn);
-        btnRow.addView(refreshBtn, new LinearLayout.LayoutParams(0, dp(44), 1));
+        refreshBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { load(); }
+        });
+        btnRow.addView(refreshBtn, new LinearLayout.LayoutParams(0, dp(36), 1));
         Button locateBtn = new Button(this);
         locateBtn.setText("定位");
-        locateBtn.setTextSize(16);
+        locateBtn.setTextSize(13);
         styleHeaderBtn(locateBtn);
         locateBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { locateAndLoad(); }
         });
-        btnRow.addView(locateBtn, new LinearLayout.LayoutParams(0, dp(44), 1));
+        btnRow.addView(locateBtn, new LinearLayout.LayoutParams(0, dp(36), 1));
         root.addView(btnRow);
 
         Button searchBtn = new Button(this);
         searchBtn.setText("换站");
-        searchBtn.setTextSize(16);
+        searchBtn.setTextSize(13);
         styleHeaderBtn(searchBtn);
         searchBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -161,7 +164,7 @@ public class MainActivity extends Activity {
             }
         });
         root.addView(searchBtn, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
 
         setContentView(root);
     }
@@ -274,8 +277,8 @@ public class MainActivity extends Activity {
             stationTv.setText(stationName());
             load();
             handler.removeCallbacks(tick);
-            // 手表不自动刷新，省电，手动点刷新
-            if (!watchMode) handler.postDelayed(tick, 30000);
+            // 笔和手表都是每 30 秒自动刷新，只在页面可见时跑
+            handler.postDelayed(tick, 30000);
         } else {
             locateAndLoad();
         }
@@ -336,26 +339,23 @@ public class MainActivity extends Activity {
     private void startLocating() {
         locating = true;
         stationTv.setText("定位中…");
-        statusTv.setText(watchMode ? "正在用手表 GPS 定位…" : "正在用 WiFi 定位（不用 GPS）…");
+        statusTv.setText(watchMode ? "正在定位（GPS + WiFi）…" : "正在用 WiFi 定位（不用 GPS）…");
         try {
             locationManager = (LocationManager) getSystemService(LOCATION_SERVICE);
-            // 手表（C2 自带 GPS）优先 GPS，词典笔只有 WiFi，用网络定位
-            String provider = LocationManager.NETWORK_PROVIDER;
-            if (watchMode && locationManager != null
-                    && locationManager.getAllProviders().contains(LocationManager.GPS_PROVIDER)) {
-                provider = LocationManager.GPS_PROVIDER;
-            }
-            if (locationManager == null
-                    || !locationManager.getAllProviders().contains(provider)) {
+            if (locationManager == null) {
                 throw new IllegalStateException(watchMode ? "手表没有定位服务" : "这台笔没有网络定位服务");
             }
-            // 先用最近一次的缓存位置（10 分钟内有效）；GPS 没缓存时再试网络定位
+            // 先用最近一次的缓存位置（10 分钟内有效）：GPS 和网络各取一个，哪个新鲜用哪个
             Location last = null;
             try {
-                last = locationManager.getLastKnownLocation(provider);
-                if (last == null && !LocationManager.NETWORK_PROVIDER.equals(provider)) {
-                    last = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+                Location g = null, n = null;
+                if (locationManager.getAllProviders().contains(LocationManager.GPS_PROVIDER)) {
+                    g = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER);
                 }
+                if (locationManager.getAllProviders().contains(LocationManager.NETWORK_PROVIDER)) {
+                    n = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+                }
+                last = fresher(g, n);
             } catch (SecurityException ignored) {
             }
             if (last != null && System.currentTimeMillis() - last.getTime() < 10 * 60 * 1000) {
@@ -372,7 +372,23 @@ public class MainActivity extends Activity {
                 @Override public void onProviderEnabled(String provider) {}
                 @Override public void onProviderDisabled(String provider) {}
             };
-            locationManager.requestSingleUpdate(provider, locationListener, null);
+            // 手表：GPS 和网络定位同时要，先到的先用（室内 GPS 冷启动基本定不上，
+            // 墨迹天气就是走网络定位所以室内也很快）；词典笔只有 WiFi，只用网络定位
+            boolean requested = false;
+            if (watchMode
+                    && locationManager.getAllProviders().contains(LocationManager.GPS_PROVIDER)) {
+                locationManager.requestLocationUpdates(
+                        LocationManager.GPS_PROVIDER, 0, 0, locationListener);
+                requested = true;
+            }
+            if (locationManager.getAllProviders().contains(LocationManager.NETWORK_PROVIDER)) {
+                locationManager.requestLocationUpdates(
+                        LocationManager.NETWORK_PROVIDER, 0, 0, locationListener);
+                requested = true;
+            }
+            if (!requested) {
+                throw new IllegalStateException(watchMode ? "手表没有定位服务" : "这台笔没有网络定位服务");
+            }
             handler.postDelayed(locTimeout, 12000);
         } catch (Exception e) {
             locating = false;
@@ -380,6 +396,13 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "WiFi 定位失败，请手动选站", Toast.LENGTH_LONG).show();
             startActivity(new Intent(this, SearchActivity.class));
         }
+    }
+
+    // 两个缓存位置里取时间戳更新的那个（任一为空就取另一个）
+    private static Location fresher(Location a, Location b) {
+        if (a == null) return b;
+        if (b == null) return a;
+        return a.getTime() >= b.getTime() ? a : b;
     }
 
     private final Runnable locTimeout = new Runnable() {
@@ -429,7 +452,7 @@ public class MainActivity extends Activity {
                     stationTv.setText(nearest.optString("sn"));
                     load();
                     handler.removeCallbacks(tick);
-                    if (!watchMode) handler.postDelayed(tick, 30000);
+                    handler.postDelayed(tick, 30000);
                 } catch (Exception ex) {
                     statusTv.setText(watchMode ? "站点解析失败，请重试" : "定位到了，但站点解析失败：" + ex.getMessage());
                 }
@@ -591,16 +614,16 @@ public class MainActivity extends Activity {
             row = new LinearLayout(MainActivity.this);
             row.setOrientation(LinearLayout.VERTICAL);
             row.setBackgroundColor(Color.WHITE);
-            row.setPadding(dp(10), dp(8), dp(10), dp(8));
+            row.setPadding(dp(8), dp(6), dp(8), dp(6));
             title = new TextView(MainActivity.this);
-            title.setTextSize(18);
+            title.setTextSize(15);
             title.setTypeface(Typeface.DEFAULT_BOLD);
             title.setTextColor(Color.rgb(13, 71, 161));
             dest = new TextView(MainActivity.this);
-            dest.setTextSize(13);
+            dest.setTextSize(11);
             dest.setTextColor(Color.rgb(90, 90, 90));
             eta = new TextView(MainActivity.this);
-            eta.setTextSize(18);
+            eta.setTextSize(15);
             eta.setTypeface(Typeface.DEFAULT_BOLD);
             eta.setTextColor(Color.rgb(21, 101, 192));
             row.addView(title);
