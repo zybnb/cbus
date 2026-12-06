@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.gubhost.cbus"
-    android:versionCode="6"
-    android:versionName="1.5">
+    android:versionCode="7"
+    android:versionName="1.6">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -14,7 +14,8 @@
         android:theme="@android:style/Theme.DeviceDefault.Light"
         android:usesCleartextTraffic="true">
         <activity
-            android:name=".MainActivity"
+            android:name="com.gubhost.cbus.MainActivity"
+            android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -22,10 +23,12 @@
             </intent-filter>
         </activity>
         <activity
-            android:name=".LineActivity"
+            android:name="com.gubhost.cbus.LineActivity"
+            android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize" />
         <activity
-            android:name=".SearchActivity"
+            android:name="com.gubhost.cbus.SearchActivity"
+            android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize" />
     </application>
 </manifest>
