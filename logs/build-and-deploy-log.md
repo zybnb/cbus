@@ -76,6 +76,17 @@
 - 验证（两个 APK 都过）：badging 包名与版本各对（均为 v8/1.7）；Manifest 方向各对（笔 0=横屏、表 1=竖屏）；zipalign 通过；apksigner verify 通过，证书指纹仍是 7f9657ca…；resources.arsc Stored；dex 含全部类，dex 里只有 cbus.atlus.qzz.io，没有 workers.dev、没有 cbus-direct；dexdump 核对 isWatch()：笔版返回 0、表版返回 1。Flavor.java 构建结束已删，不在仓库里。
 - 没验证的：真机未测——手表并行定位室内到底几秒拿到、横向条在 360 圆屏上好不好点、换方向准不准、30 秒自动刷新耗电，都要 Isaac 在表上实测；笔版同理。
 
+## v1.8 — 2026-12-06（按线路搜索 + 定位失败诊断 + 记住上次站点）
+
+- versionCode 9，versionName 1.8。Isaac 反馈：手表定位还是失败，但除了按站名搜公交站，也想按线路搜公交车；且他确认手表设置里 Cbus 的位置权限是开的，所以失败不是权限问题。
+- 按线路搜索（SearchActivity）：顶部加「按站名 / 按线路」切换。用的还是同一个 `/v1/search` 接口（不用新接口——先查了上游文档和源码，又对线上服务器实测：`GET /v1/search?city_id=014&keyword=977` 返回 `lines[]`，每条含 name、isSubway 和 directions[]（lineId/startSn/endSn）；977 路两个方向、 B977 各一个方向都对）。按线路时同一线路的两个方向各占一行（“977 路 · 辅城坳公园总站 → 田贝总站”）；点一个方向先拉 `/v1/lines/detail` 拿首站（实测 977 路首站 order=1、sId=0755-7242、辅城坳公园总站、wgsLat/wgsLng 都有）当目标站，再进线路页，进去后点站名可改目标站（v1.7 已有）。地铁线路显示（地铁）且点不了，跟站点搜索一致。
+- 定位失败诊断（MainActivity）：失败不再只说一句“请手动选站”，屏幕上直接显示具体原因，分三种——(a) 定位权限没给，(b) 设备无定位服务，并列出当时实际存在的 provider（GPS+网络 / 仅GPS / 仅网络 / 无定位服务），(c) 12 秒超时（同样带 provider 清单，如“定位超时 12 秒（仅GPS）”）。同样的细节写进 Log（Cbus 标签：providers、lastKnown gps/net 有没有缓存、live 回调来自哪个 provider），方便以后查。权限已确认开：Isaac 亲口确认手表设置里 Cbus 位置权限是开的，所以 v1.7 之后仍失败不是权限问题——诊断重点就是 provider 清单和回调；合理怀疑是手表上根本没有 NETWORK_PROVIDER（墨迹天气走的是融合定位服务，不是系统网络定位），等 Isaac 在表上看到“仅GPS”就能证实，下一步再考虑融合定位或被动定位。
+- 记住上次站点：每次成功加载站点就保存（stationId、stationName、lat、lng，外加它在第一条线路上的站序 station_order）。定位失败/超时/权限被拒时，有保存的站点就自动加载它，状态栏显示原因+“已用上次站点：山厦路口”，不用每次手动搜；换站按钮照常可用。首次启动没有保存的站点时行为不变（去搜索页）。并行 GPS+WiFi 请求逻辑本身没动。
+- 笔版 `Cbus-Pen.apk`：包名 com.gubhost.cbus，横屏，77 KB（78,821 字节），SHA-256 `590389a2581a8bb9fbc967c7a9fd1ef33ee23ce5ea0cff186ee4077428a6be19`。
+- 表版 `Cbus-Watch.apk`：包名 com.gubhost.cbus.watch，竖屏，77 KB（78,821 字节），SHA-256 `14ff74a110ee8f3e0f30ea89a8387f13b6737feded6adf05683ee1c8087ad9e5`。
+- 验证（两个 APK 都过）：badging 包名与版本各对（均为 v9/1.8）；Manifest 方向各对（笔 0=横屏、表 1=竖屏）；zipalign 通过；apksigner verify 通过，证书指纹仍是 7f9657ca…；resources.arsc Stored；dex 含新代码（“按线路”“已用上次站点”“定位超时”“无定位服务”等字样两个风味都有，日志串 providers=/locate start= 也在），dex 里只有 cbus.atlus.qzz.io，没有 workers.dev；dexdump 核对 isWatch()：笔版返回 0、表版返回 1。Flavor.java 构建结束已删，不在仓库里。
+- 没验证的：真机未测——手表上失败时到底显示哪种原因（最关键是看 provider 清单是不是“仅GPS”）、按线路搜进全线是否顺手、上次站点自动加载是否符合预期，都要 Isaac 在表上实测；笔版同理。
+
 ## 地铁实时调研
 
 - 2026-12-05：深圳版深研，结论是无公开实时接口，唯一真实时在官方小程序/App，无公开 API。见 `docs/metro-realtime-shenzhen-20261205.md`
