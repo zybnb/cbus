@@ -61,6 +61,21 @@
 - 验证（两个 APK 都过）：badging 包名与版本各对（笔 com.gubhost.cbus / 表 com.gubhost.cbus.watch，均为 v7/1.6）；Manifest 里方向各对（笔 0=横屏、表 1=竖屏）；zipalign 通过；apksigner verify 通过，证书指纹仍是 7f9657ca…；resources.arsc Stored；dex 含全部类（Api/LineActivity/MainActivity/SearchActivity/R/Flavor），dex 里无 penbus、workers.dev 字样，默认地址是 cbus.atlus.qzz.io；dexdump 核对 isWatch()：笔版返回 0、表版返回 1，两个风味确实不一样。旧的单文件 Cbus.apk（v1.5）已删。
 - v1.5 作废：手表上装过 v1.5 的先卸载再装表版（包名变了）；笔上没装过 v1.5 的直接装笔版。
 
+## v1.7 — 2026-12-06（手表定位修好 + 车来了式横向排版 + 手表自动刷新）
+
+- versionCode 8，versionName 1.7。Isaac 反馈：服务器在国内环境还是慢；手表定位完全用不了（墨迹天气能正常定位）；线路页想要车来了那样横向排版、点线路换方向；手表排版再小一点、按钮再小一点、车号字再小一格；手表也要 30 秒自动刷新。
+- 定位修复（MainActivity.startLocating）：之前手表只等 GPS_PROVIDER 单次更新，室内冷启动基本定不上，12 秒必超时；墨迹天气走网络定位所以室内也快。改成手表 GPS + 网络同时要（requestLocationUpdates 两个都注册），先到的先用；缓存也从两个 provider 各取最近一次、取更新的那个。笔版仍只用网络定位，不动。状态文字改成“正在定位（GPS + WiFi）…”。12 秒超时只作兜底。
+- 线路详情改车来了式横向排版（LineActivity 重写）：竖向 ListView 换成 HorizontalScrollView 里一排站点节点，每站是“🚌+车号 / 横线上的圆点 / 站名”三层；车在对应站点的圆点上方；目标站圆点和站名变红加粗；点站名改目标站并只刷新到站时间，横条自动滚动到该站；到站提示保留在顶部（仍用 /v1/lines/realtime 的逻辑）。手表节点宽 dp(56)、站名 12sp、车标 13sp、车号 10sp；笔版节点宽 dp(72)、站名 14sp、车标 16sp、车号 12sp。
+- 换方向：先查了 API 再定的方案——`/v1/lines/detail` 返回 `reverseDirection {lineId, startSn, endSn, …}`，实测 977 路正向 0755-09770-0 的反向是 0755-09770-1（开往辅城坳公园总站），反向也指回正向。顶栏加「⇄ 换方向」按钮，只有 detail 返回反向线路时才显示；点后用反向 lineId 重拉 detail，目标站按站名（反向站 sId 与正向相同）在新方向的站点里找，找不到才用 detail 自带的 targetOrder。注意：detail 的 targetOrder 是按查询经纬度算的最近站（实测反向返回 32，而山厦路口在反向是 31 号站），所以不能直接拿它当目标站。
+- 请求并行：LineActivity 之前是先拉 detail、等回来再拉 realtime，串行等两次；现在两个同时发，各自回来各自渲染（pending 计数，两个都回才算加载完）。换方向时例外：先只拉 detail，目标站定下来再拉 realtime。MainActivity 与 SearchActivity 每次都只有一个请求，没有可并行的串行对。
+- 手表自动刷新：主界面和线路详情页都改成每 30 秒自动刷新，跟笔版一样；只在页面可见时跑（onResume 开始、onPause 停掉）。顺带修了 v1.6 的一个漏：手表主界面「刷新」按钮当时没绑点击事件，点上去没反应。
+- 手表排版再小两档（笔版不动）：主界面站名 18sp→16sp、状态 12sp→11sp、三个按钮高 dp(44)→dp(36)、字 16sp→13sp；列表行标题 18sp→15sp、目的地 13sp→11sp、到站（含车号/满载那行）18sp→15sp，行内边距 dp(10,8)→dp(8,6)；LineActivity 标题 16sp→13sp、到站提示 15sp→12sp、顶栏按钮字 14sp→12sp；SearchActivity 输入与结果行 16sp→14sp、按钮 14sp→12sp、提示 12sp→11sp。
+- US2 直连方案取消：Isaac 说走 CF、美国那台机子直连不了。本轮没有在 US2 上部署过任何东西，也没有加过任何 DNS 记录（之前只在 VM 里试过一次 SSH，被拒，没登上去），所以没东西要清理；App 服务器仍只走 Cloudflare，默认 https://cbus.atlus.qzz.io，不加直连地址和故障切换。香港部署（HK2）仍是待办：HK2 的 SSH 从本 VM 被出口代理挡住（端口 46911 直接 reset），以后要走他电脑做跳板。
+- 笔版 `Cbus-Pen.apk`：包名 com.gubhost.cbus，横屏，73 KB（74,725 字节），SHA-256 `40f6435cd678229ca12f26c499065d8c2f768da9a73c0aab00a8c4e97cffa322`。
+- 表版 `Cbus-Watch.apk`：包名 com.gubhost.cbus.watch，竖屏，73 KB（74,725 字节），SHA-256 `26a5fb9d02fc6184ed7761488dca275b2c118b96e16197364b48593f7695bd97`。
+- 验证（两个 APK 都过）：badging 包名与版本各对（均为 v8/1.7）；Manifest 方向各对（笔 0=横屏、表 1=竖屏）；zipalign 通过；apksigner verify 通过，证书指纹仍是 7f9657ca…；resources.arsc Stored；dex 含全部类，dex 里只有 cbus.atlus.qzz.io，没有 workers.dev、没有 cbus-direct；dexdump 核对 isWatch()：笔版返回 0、表版返回 1。Flavor.java 构建结束已删，不在仓库里。
+- 没验证的：真机未测——手表并行定位室内到底几秒拿到、横向条在 360 圆屏上好不好点、换方向准不准、30 秒自动刷新耗电，都要 Isaac 在表上实测；笔版同理。
+
 ## 地铁实时调研
 
 - 2026-12-05：深圳版深研，结论是无公开实时接口，唯一真实时在官方小程序/App，无公开 API。见 `docs/metro-realtime-shenzhen-20261205.md`
