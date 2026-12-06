@@ -88,6 +88,7 @@ public class LineActivity extends Activity {
         header.addView(titleTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         dirBtn = new Button(this);
         dirBtn.setText("⇄ 换方向");
+        dirBtn.setMinWidth(0);
         if (watchMode) dirBtn.setTextSize(12);
         dirBtn.setBackgroundColor(Color.rgb(21, 101, 192));
         dirBtn.setTextColor(Color.WHITE);
@@ -98,6 +99,7 @@ public class LineActivity extends Activity {
         header.addView(dirBtn);
         Button back = new Button(this);
         back.setText("返回");
+        back.setMinWidth(0);
         if (watchMode) back.setTextSize(12);
         back.setBackgroundColor(Color.rgb(21, 101, 192));
         back.setTextColor(Color.WHITE);
@@ -107,6 +109,7 @@ public class LineActivity extends Activity {
         header.addView(back);
         Button refresh = new Button(this);
         refresh.setText("刷新");
+        refresh.setMinWidth(0);
         if (watchMode) refresh.setTextSize(12);
         refresh.setBackgroundColor(Color.rgb(21, 101, 192));
         refresh.setTextColor(Color.WHITE);

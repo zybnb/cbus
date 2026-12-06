@@ -53,6 +53,11 @@ public class MainActivity extends Activity {
     private boolean locating = false;
     private LocationManager locationManager;
     private LocationListener locationListener;
+    // 融合定位（只给手表用）：Play Services 的 Fused Location，室内靠 WiFi 定位
+    private FusedLocator fusedLocator;
+    private boolean fusedPhase = false;
+    // 本次位置来源：融合定位 / GPS / 网络定位 / GPS 缓存 / 网络缓存（写日志，也显示在状态栏）
+    private String locSource = "";
     // 诊断用：本次定位开始时看到的 provider 清单与缓存位置（写进日志，也显示在失败文案里）
     private String locDiag = "";
 
@@ -304,6 +309,9 @@ public class MainActivity extends Activity {
     private static void styleHeaderBtn(Button b) {
         b.setBackgroundColor(Color.rgb(21, 101, 192));
         b.setTextColor(Color.WHITE);
+        // Button 默认 minWidth 是 88dp：横排里两个按钮就 176dp，比手表整行（约 157dp）还宽，
+        // 会把同行的其它内容挤没（搜索页的输入框就是这么被挤到 0 宽的）。去掉下限，宽全由 weight 定。
+        b.setMinWidth(0);
     }
 
     // ---------- WiFi 定位（Network Provider），不用 GPS，不用固定站 ----------
@@ -342,7 +350,52 @@ public class MainActivity extends Activity {
 
     private void startLocating() {
         locating = true;
+        fusedPhase = false;
         stationTv.setText("定位中…");
+        statusTv.setText(watchMode ? "正在用融合定位…" : "正在用 WiFi 定位（不用 GPS）…");
+        if (watchMode) {
+            // 手表先试融合定位（Play Services Fused Location）：墨迹天气就是走这个，
+            // 室内靠 WiFi 定位几秒就有；系统 NETWORK_PROVIDER 在这只手表上基本没有，
+            // GPS 室内又锁不上，所以 v1.7/v1.8 的系统定位一直超时。融合不行再走系统定位。
+            try {
+                fusedLocator = new FusedLocator(this);
+                boolean attempted = fusedLocator.tryLocate(new FusedLocator.Callback() {
+                    @Override
+                    public void onLocation(Location loc) {
+                        if (!locating || !fusedPhase) return;
+                        stopLocating();
+                        android.util.Log.i("Cbus", "locate ok (fused): lat=" + loc.getLatitude()
+                                + " lng=" + loc.getLongitude());
+                        useLocation(loc, "融合定位");
+                    }
+
+                    @Override
+                    public void onUnavailable(String why) {
+                        if (!locating || !fusedPhase) return;
+                        android.util.Log.w("Cbus", "fused unavailable: " + why
+                                + "，改走系统定位");
+                        fusedPhase = false;
+                        fusedLocator = null;
+                        startLegacyLocating();
+                    }
+                });
+                if (attempted) {
+                    fusedPhase = true;
+                    handler.postDelayed(locTimeout, 12000);
+                    return;
+                }
+            } catch (Throwable t) {
+                android.util.Log.w("Cbus", "fused init failed", t);
+            }
+            fusedLocator = null;
+            fusedPhase = false;
+        }
+        startLegacyLocating();
+    }
+
+    // 原有的系统定位流程（GPS + 网络并行，先到的先用），融合定位走不通时才到这里
+    private void startLegacyLocating() {
+        handler.removeCallbacks(locTimeout);
         statusTv.setText(watchMode ? "正在定位（GPS + WiFi）…" : "正在用 WiFi 定位（不用 GPS）…");
         try {
             locationManager = (LocationManager) getSystemService(LOCATION_SERVICE);
@@ -370,7 +423,7 @@ public class MainActivity extends Activity {
                 locating = false;
                 android.util.Log.i("Cbus", "locate ok (cache): age="
                         + ((System.currentTimeMillis() - last.getTime()) / 1000) + "s");
-                useLocation(last);
+                useLocation(last, last == gLast ? "GPS 缓存" : "网络缓存");
                 return;
             }
             locationListener = new LocationListener() {
@@ -378,7 +431,8 @@ public class MainActivity extends Activity {
                     android.util.Log.i("Cbus", "locate ok (live): provider=" + location.getProvider()
                             + " lat=" + location.getLatitude() + " lng=" + location.getLongitude());
                     stopLocating();
-                    useLocation(location);
+                    useLocation(location, LocationManager.GPS_PROVIDER.equals(location.getProvider())
+                            ? "GPS" : "网络定位");
                 }
                 @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
                 @Override public void onProviderEnabled(String provider) {}
@@ -424,7 +478,8 @@ public class MainActivity extends Activity {
     }
 
     // 记住上次站点：定位失败/超时/没给权限时自动用它，不用每次都手动搜。
-    // 有保存的站点就直接加载它并显示原因；没有才去搜索页（首次启动就是这样）。
+    // 有保存的站点就直接加载它并显示原因；没有保存的站点也不自动跳搜索页了
+    // （v1.9 改：留在主界面显示失败原因，诊断才看得见，点「换站」再去搜）。
     private void loadSavedOrSearch(String reason) {
         android.util.Log.w("Cbus", "locate failed, fallback check: reason=" + reason
                 + " saved=" + (hasStation() ? stationName() + "/" + stationId() : "none"));
@@ -435,7 +490,9 @@ public class MainActivity extends Activity {
             handler.removeCallbacks(tick);
             handler.postDelayed(tick, 30000);
         } else {
-            startActivity(new Intent(this, SearchActivity.class));
+            stationTv.setText("定位失败");
+            statusTv.setText(watchMode ? shortLocReason(reason) : reason);
+            android.util.Log.w("Cbus", "locate failed, no saved station, staying on main screen");
         }
     }
 
@@ -466,6 +523,19 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             if (!locating) return;
+            if (fusedPhase) {
+                // 融合定位 12 秒没回来：取消它，改走系统定位（再给 12 秒）
+                android.util.Log.w("Cbus", "fused timeout 12s, falling back to legacy");
+                try {
+                    if (fusedLocator != null) fusedLocator.cancel();
+                } catch (Throwable ignored) {
+                }
+                fusedPhase = false;
+                fusedLocator = null;
+                statusTv.setText("融合定位超时，改用系统定位…");
+                startLegacyLocating();
+                return;
+            }
             stopLocating();
             // 超时也要说清：等了 12 秒，两个 provider 一个回调都没回来，当时设备上有哪些 provider
             String reason = "定位超时：12 秒没拿到位置（" + locDiag + "）";
@@ -478,7 +548,15 @@ public class MainActivity extends Activity {
 
     private void stopLocating() {
         locating = false;
+        fusedPhase = false;
         handler.removeCallbacks(locTimeout);
+        if (fusedLocator != null) {
+            try {
+                fusedLocator.cancel();
+            } catch (Throwable ignored) {
+            }
+            fusedLocator = null;
+        }
         if (locationManager != null && locationListener != null) {
             try {
                 locationManager.removeUpdates(locationListener);
@@ -488,7 +566,10 @@ public class MainActivity extends Activity {
         locationListener = null;
     }
 
-    private void useLocation(final Location loc) {
+    private void useLocation(final Location loc, final String src) {
+        locSource = src;
+        android.util.Log.i("Cbus", "useLocation source=" + src
+                + " lat=" + loc.getLatitude() + " lng=" + loc.getLongitude());
         // 拿定位到的最近一站作为当前站，存下来（只是上次定位结果，不写死站名）
         String path = "/v1/stops/nearby?city_id=" + Api.CITY_ID
                 + "&lat=" + loc.getLatitude() + "&lng=" + loc.getLongitude();
@@ -592,6 +673,7 @@ public class MainActivity extends Activity {
                     }
                     statusTv.setText(watchMode
                             ? "更新于 " + new SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(new Date())
+                            + (locSource.isEmpty() ? "" : "（" + locSource + "）")
                             : "深圳 · " + items.size() + " 条线路 · 更新于 "
                             + new SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(new Date())
                             + " · 每30秒自动刷新");

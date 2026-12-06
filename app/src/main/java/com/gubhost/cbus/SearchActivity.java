@@ -4,8 +4,10 @@ import android.app.Activity;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -56,6 +58,7 @@ public class SearchActivity extends Activity {
         modeRow.setOrientation(LinearLayout.HORIZONTAL);
         stationModeBtn = new Button(this);
         stationModeBtn.setText("按站名");
+        stationModeBtn.setMinWidth(0);
         if (watchMode) stationModeBtn.setTextSize(12);
         stationModeBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { setMode(0); }
@@ -63,6 +66,7 @@ public class SearchActivity extends Activity {
         modeRow.addView(stationModeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         lineModeBtn = new Button(this);
         lineModeBtn.setText("按线路");
+        lineModeBtn.setMinWidth(0);
         if (watchMode) lineModeBtn.setTextSize(12);
         lineModeBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { setMode(1); }
@@ -71,28 +75,54 @@ public class SearchActivity extends Activity {
         root.addView(modeRow);
         paintModeBtns();
 
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        // 输入框单独占一整行：之前它和搜索/返回两个 Button 挤在一行，
+        // Button 默认 minWidth 是 88dp，两个就 176dp，比手表整行（约 157dp）还宽，
+        // 输入框被挤到 0 宽，根本看不到（v1.8 照片证实）。白底 + 灰边框，看着就是个输入框。
         input = new EditText(this);
-        input.setHint("输入站点名，如：平湖、山厦、华强北");
+        input.setHint(watchMode ? "输入站名" : "输入站点名，如：平湖、山厦、华强北");
         input.setSingleLine(true);
         input.setTextSize(watchMode ? 14 : 17);
-        row.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        input.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        input.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                    search();
+                    return true;
+                }
+                return false;
+            }
+        });
+        android.graphics.drawable.GradientDrawable inputBg =
+                new android.graphics.drawable.GradientDrawable();
+        inputBg.setColor(Color.WHITE);
+        inputBg.setStroke(dp(1), Color.rgb(158, 158, 158));
+        inputBg.setCornerRadius(dp(4));
+        input.setBackground(inputBg);
+        input.setPadding(dp(8), dp(6), dp(8), dp(6));
+        input.setMinHeight(dp(40));
+        root.addView(input, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
         Button go = new Button(this);
         go.setText("搜索");
+        go.setMinWidth(0);
         if (watchMode) go.setTextSize(12);
         go.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { search(); }
         });
-        row.addView(go);
+        btnRow.addView(go, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         Button back = new Button(this);
         back.setText("返回");
+        back.setMinWidth(0);
         if (watchMode) back.setTextSize(12);
         back.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { finish(); }
         });
-        row.addView(back);
-        root.addView(row);
+        btnRow.addView(back, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        root.addView(btnRow);
 
         hintTv = new TextView(this);
         hintTv.setTextSize(watchMode ? 11 : 13);
@@ -142,7 +172,9 @@ public class SearchActivity extends Activity {
         if (mode == m) return;
         mode = m;
         paintModeBtns();
-        input.setHint(m == 1 ? "输入线路号，如：977、M302、B977" : "输入站点名，如：平湖、山厦、华强北");
+        input.setHint(m == 1
+                ? (watchMode ? "输入线路号" : "输入线路号，如：977、M302、B977")
+                : (watchMode ? "输入站名" : "输入站点名，如：平湖、山厦、华强北"));
         input.setText("");
         labels.clear();
         stations.clear();
