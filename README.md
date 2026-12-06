@@ -2,26 +2,32 @@
 
 深圳公交实时到站，给一台只有 WiFi、没有 GPS 的词典笔（小天才 Q5 Pro，Android 7）做的纯 Java 小应用。打开自动用 WiFi 定位找最近的公交站，显示每条线路的下一班车到站时间、距离、拥挤度和车牌，30 秒自动刷新。点一条线路进去能看到全线站点和每辆车的位置。
 
-同一份代码也适配手表：启动时自动检测，圆屏或最小宽度小于 240dp 就切竖屏大字界面（TicWatch C2），定位优先用手表自带 GPS，取消自动刷新改手动，省电。
+从 v1.6 起分两个版本，同一份源码，构建时定风味，不再自动检测：
+
+| 版本 | 给谁 | 包名 | 区别 |
+| --- | --- | --- | --- |
+| 笔版 `Cbus-Pen.apk` | 词典笔 / 安卓手机 | com.gubhost.cbus | 横屏，WiFi 定位，30 秒自动刷新，保留「服务器」设置 |
+| 表版 `Cbus-Watch.apk` | 手表 TicWatch C2 | com.gubhost.cbus.watch | 竖屏小字界面（圆屏留边），GPS 优先、WiFi 兜底，手动刷新，省电，无「服务器」入口 |
 
 地铁暂无实时数据：深圳地铁没有公开的实时接口（见 `docs/` 里的调研），App 里地铁站只提示不可选。
 
 ## 安装
 
-- 词典笔 / 安卓手机：装最新版 `Cbus.apk`（见 Releases 或向作者索取），覆盖安装即可，签名不变。
-- 手表（TicWatch C2）：手表连 WiFi，`adb connect 手表IP:5555`（Wear OS 2 不用配对码），再 `adb install Cbus.apk`。
+- 词典笔 / 安卓手机：装 `Cbus-Pen.apk`，覆盖安装即可，签名不变。
+- 手表（TicWatch C2）：手表连 WiFi，`adb connect 手表IP:5555`（Wear OS 2 不用配对码），再 `adb install Cbus-Watch.apk`。
+- 注意：v1.5 是自动检测的单版本，v1.6 起作废。手表上装过 v1.5 的要先卸载再装表版（包名变了，盖不上去）；笔上没装过 v1.5 的直接装笔版。
 
 ## 数据来源
 
 深圳公交实时走[车来了](https://github.com/Justintunsday/chelaile-api-server)开源封装，自有 Cloudflare Worker 提供服务：
 
-- Worker：`cbus-api`，https://cbus-api.uymmers.workers.dev
+- Worker：`cbus-api`，自定义域名 https://cbus.atlus.qzz.io（不再用默认的 workers.dev 域名，手表家里的 WiFi 连不上那个域名）
 - 城市：深圳 cityId `014`
-- App 内「服务器」可改地址；默认就是自有 Worker。
+- 笔版 App 内「服务器」可改地址；默认就是自有 Worker。
 
 ## 构建
 
-纯手动打包，不用 Android Studio（见 `build.sh`：aapt2 → javac → d8 → zipalign → apksigner）。签名用专用 keystore（`signing/cbus.jks`，**不在本仓库里**，密码文件也不在），证书 SHA-256 指纹 `7f9657ca…`，后续版本必须用同一 keystore 才能覆盖安装。
+纯手动打包，不用 Android Studio（见 `build.sh`：aapt2 → javac → d8 → zipalign → apksigner）。`./build.sh pen` 只编笔版，`./build.sh watch` 只编表版，`./build.sh`（或 `all`）两个都编。风味开关 `Flavor.java` 由构建脚本在构建期生成，构建结束即删，不进仓库。签名用专用 keystore（`signing/cbus.jks`，**不在本仓库里**，密码文件也不在），证书 SHA-256 指纹 `7f9657ca…`，后续版本必须用同一 keystore 才能覆盖安装。
 
 ## 版本
 
@@ -33,6 +39,7 @@
 | v1.3 | 2026-12-05 | 新图标（蓝巴士笑脸）+ 深蓝顶栏白卡片 UI |
 | v1.4 | 2026-12-05 | 图标改纯色极简；自动检测词典笔横屏 / 手表竖屏大字 |
 | v1.5 | 2026-12-06 | 改名 Cbus：包名 com.gubhost.cbus，默认服务器改成自有 Worker cbus-api；功能不变 |
+| v1.6 | 2026-12-06 | 分两个版本：笔版（com.gubhost.cbus，横屏）与表版（com.gubhost.cbus.watch，竖屏小字）；服务器改自定义域名 cbus.atlus.qzz.io，不再用 workers.dev；v1.5 单版本作废 |
 
 每版的构建验证记录见 `logs/`。
 
