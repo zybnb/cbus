@@ -7,7 +7,7 @@
 | 版本 | 给谁 | 包名 | 区别 |
 | --- | --- | --- | --- |
 | 笔版 `Cbus-Pen.apk` | 词典笔 / 安卓手机 | com.gubhost.cbus | 横屏，WiFi 定位，30 秒自动刷新，保留「服务器」设置 |
-| 表版 `Cbus-Watch.apk` | 手表 TicWatch C2 | com.gubhost.cbus.watch | 竖屏小字界面（圆屏留边），GPS 优先、WiFi 兜底，手动刷新，省电，无「服务器」入口 |
+| 表版 `Cbus-Watch.apk` | 手表 TicWatch C2 | com.gubhost.cbus.watch | 竖屏紧凑小字（圆屏留边），GPS + WiFi 并行定位，30 秒自动刷新，无「服务器」入口 |
 
 地铁暂无实时数据：深圳地铁没有公开的实时接口（见 `docs/` 里的调研），App 里地铁站只提示不可选。
 
@@ -40,6 +40,7 @@
 | v1.4 | 2026-12-05 | 图标改纯色极简；自动检测词典笔横屏 / 手表竖屏大字 |
 | v1.5 | 2026-12-06 | 改名 Cbus：包名 com.gubhost.cbus，默认服务器改成自有 Worker cbus-api；功能不变 |
 | v1.6 | 2026-12-06 | 分两个版本：笔版（com.gubhost.cbus，横屏）与表版（com.gubhost.cbus.watch，竖屏小字）；服务器改自定义域名 cbus.atlus.qzz.io，不再用 workers.dev；v1.5 单版本作废 |
+| v1.7 | 2026-12-06 | 手表定位修复：GPS + WiFi 并行、先到先用（之前只等 GPS，室内永远超时）；线路详情改车来了式横向排版（站点沿横线排，车在站上方，点站名改目标站）+「⇄ 换方向」按钮（detail 返回的 reverseDirection）；detail 与 realtime 并行请求；手表版也 30 秒自动刷新；手表排版再小两档（按钮高 dp(36)、字 13sp，车号/路线信息再小一格） |
 
 每版的构建验证记录见 `logs/`。
 

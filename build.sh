@@ -12,8 +12,8 @@ export PATH=$JAVA_HOME/bin:$PATH
 SDK=~/android-sdk
 BT=$SDK/build-tools/33.0.2
 PROJ=~/workspace/cbus
-VERSION_CODE=7
-VERSION_NAME=1.6
+VERSION_CODE=8
+VERSION_NAME=1.7
 
 FLAVOR_JAVA="$PROJ/app/src/main/java/com/gubhost/cbus/Flavor.java"
 cleanup_flavor() { rm -f "$FLAVOR_JAVA"; }
