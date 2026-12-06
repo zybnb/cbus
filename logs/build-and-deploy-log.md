@@ -87,6 +87,18 @@
 - 验证（两个 APK 都过）：badging 包名与版本各对（均为 v9/1.8）；Manifest 方向各对（笔 0=横屏、表 1=竖屏）；zipalign 通过；apksigner verify 通过，证书指纹仍是 7f9657ca…；resources.arsc Stored；dex 含新代码（“按线路”“已用上次站点”“定位超时”“无定位服务”等字样两个风味都有，日志串 providers=/locate start= 也在），dex 里只有 cbus.atlus.qzz.io，没有 workers.dev；dexdump 核对 isWatch()：笔版返回 0、表版返回 1。Flavor.java 构建结束已删，不在仓库里。
 - 没验证的：真机未测——手表上失败时到底显示哪种原因（最关键是看 provider 清单是不是“仅GPS”）、按线路搜进全线是否顺手、上次站点自动加载是否符合预期，都要 Isaac 在表上实测；笔版同理。
 
+## v1.9 — 2026-12-06（搜索框修好 + 手表融合定位 + 定位失败不再自动跳搜索页）
+
+- versionCode 10，versionName 1.9。Isaac 在表上试 v1.8 拍了照片：定位还是没搞到；搜索页“按线路 / 按站名”两个按钮看得到，但搜索框看不到。
+- 搜索框根因（SearchActivity）：输入框和“搜索 / 返回”两个 Button 挤在同一横排里。Button 默认 minWidth 是 88dp，两个按钮就 176dp，比手表整行可用宽度（约 157dp，左右各留 dp(24) 之后）还宽，输入框被挤到 0 宽。修法：输入框单独占一整行（白底 + 灰边框 GradientDrawable，看着就是个输入框，最小高 dp(40)，手表提示词缩短成“输入站名 / 输入线路号”），搜索/返回放下一行各占一半；键盘的搜索键（IME_ACTION_SEARCH）直接触发搜索。顺带审计了其余横排按钮：MainActivity 的 styleHeaderBtn 里统一加 setMinWidth(0)（手表两按钮行 + 笔版顶栏四个按钮都走它），LineActivity 顶栏三个按钮（换方向/返回/刷新）和 SearchActivity 的模式切换按钮也各加 setMinWidth(0)。手表各行宽度验算：模式行 2×约 78dp、按钮行 2×约 78dp、输入框整行 157dp，都不超。
+- 手表融合定位（MainActivity + 新增 FusedLocator.java，只给手表用，词典笔不走这条路）：v1.8 的系统定位代码本身没问题（两个 provider 各自检查，缺 NETWORK_PROVIDER 也不会拖垮 GPS），所以 v1.8 在表上仍失败只能说明手表上没有可用的网络定位、GPS 室内又锁不上。墨迹天气在同一只表上能定位是走融合定位（Google Play Services），v1.9 照做：先试 FusedLocationProviderClient——getLastLocation（10 分钟内直接用），否则 getCurrentLocation（PRIORITY_HIGH_ACCURACY 单次请求）；拿到就用，状态栏显示来源（“更新于 12:30:45（融合定位）”）。融合不可用（没装/没更新 Play Services、getCurrentLocation 返回空、抛异常）就改走原有系统定位（GPS + WiFi 并行）；融合 12 秒没回来也取消它改走系统定位（再给 12 秒）。所有 gms 调用都包在 try/catch(Throwable) 里，没装 Play Services 时只走 fallback，绝不崩；融合定位的类单独放在 FusedLocator.java，MainActivity 只调它。
+- 手工打包接 Play Services：Google Maven 下载 4 个 AAR——play-services-location 21.0.1、play-services-base 18.1.0、play-services-basement 18.1.0、play-services-tasks 18.0.2（按 location 21.0.1 的 POM 锁定：base/basement 18.1.0、tasks 18.0.2；AAR SHA-256 记在 build.sh 里做校验），解出 classes.jar 到本地 `libs/`（不进仓库，首次构建自动下载，`build.sh` 的 ensure_gms_libs）。javac classpath 和 d8 输入都加上这 4 个 jar（笔版也一起编，省得两套编译路径，笔版 APK 因此也变大，功能不变）。AndroidManifest 手写 `com.google.android.gms.version` meta-data（12451000，取自 basement 18.1.0 的 res，正常 Gradle 构建会从 AAR 合并，手工打包没有这一步；缺它时 isGooglePlayServicesAvailable 可能报 SERVICE_INVALID）。d8 报 4 条 androidx 缺失的警告（base/basement 里几个用不到的类要 androidx.core/fragment 做接口方法 desugaring：zao、zam、zzd、SupportErrorDialogFragment），只影响那些类，不影响出包；若以后 d8 因此失败再补 androidx。注意：AAR 的 classes.jar 不要手滑拿错——base 和 basement 的 AAR 文件名只差几个字母，第一次解包时曾把 base 的 jar 当成 basement（case 匹配 `base*` 先命中），javac 报 ConnectionResult 找不到才发现。
+- 定位失败不再自动跳搜索页（MainActivity.loadSavedOrSearch）：没有上次站点时，v1.8 是直接跳搜索页，诊断一闪而过看不清；v1.9 留在主界面，站名栏写“定位失败”、状态栏写失败原因，点「换站」再去搜。有上次站点时行为不变（自动加载 + 显示原因）。
+- 笔版 `Cbus-Pen.apk`：包名 com.gubhost.cbus，横屏，353 KB（361,445 字节），SHA-256 `9386390ad120748f445a63680d11009d1b7c4c1d280e05fb16bf3a06e41611db`。
+- 表版 `Cbus-Watch.apk`：包名 com.gubhost.cbus.watch，竖屏，353 KB（361,445 字节），SHA-256 `75166d98217dc8a62d3162adbbf323cc7742211b2080290d02e15ef62fe29c36`。
+- 验证（两个 APK 都过）：badging 包名与版本各对（均为 v10/1.9）；Manifest 方向各对（笔 0=横屏、表 1=竖屏）；zipalign 通过；apksigner verify 通过，证书指纹仍是 7f9657ca…；resources.arsc Stored；dex 含全部新代码（FusedLocator、getCurrentLocation、getFusedLocationProviderClient 在 dex 里；中文串“融合定位”“输入站名”“输入线路号”“已用上次站点”都在），dex 里只有 cbus.atlus.qzz.io，没有 workers.dev、没有 penbus；方法数 6,485，远低于 64K 单 dex 上限；dexdump 核对 isWatch()：笔版返回 0、表版返回 1；Manifest 里 gms.version meta-data = 12451000 已确认。Flavor.java 构建结束已删，不在仓库里。
+- 没验证的：真机未测——融合定位在表上到底几秒拿到、如果表上根本没有 Google Play Services（国行 Wear OS 常见）会立刻走 fallback，那定位还是老样子，只能靠记住的上次站点 + 手动搜；搜索框在 360 圆屏上是不是真能看见、键盘搜索键好不好使，都要 Isaac 在表上实测；笔版同理（笔版不走融合定位，行为应与 v1.8 一致）。
+
 ## 地铁实时调研
 
 - 2026-12-05：深圳版深研，结论是无公开实时接口，唯一真实时在官方小程序/App，无公开 API。见 `docs/metro-realtime-shenzhen-20261205.md`
