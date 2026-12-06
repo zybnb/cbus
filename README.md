@@ -7,7 +7,7 @@
 | 版本 | 给谁 | 包名 | 区别 |
 | --- | --- | --- | --- |
 | 笔版 `Cbus-Pen.apk` | 词典笔 / 安卓手机 | com.gubhost.cbus | 横屏，WiFi 定位，30 秒自动刷新，保留「服务器」设置 |
-| 表版 `Cbus-Watch.apk` | 手表 TicWatch C2 | com.gubhost.cbus.watch | 竖屏紧凑小字（圆屏留边），GPS + WiFi 并行定位，30 秒自动刷新，无「服务器」入口 |
+| 表版 `Cbus-Watch.apk` | 手表 TicWatch C2 | com.gubhost.cbus.watch | 竖屏紧凑小字（圆屏留边），融合定位优先（GPS + WiFi 兜底），30 秒自动刷新，无「服务器」入口 |
 
 地铁暂无实时数据：深圳地铁没有公开的实时接口（见 `docs/` 里的调研），App 里地铁站只提示不可选。
 
@@ -29,6 +29,8 @@
 
 纯手动打包，不用 Android Studio（见 `build.sh`：aapt2 → javac → d8 → zipalign → apksigner）。`./build.sh pen` 只编笔版，`./build.sh watch` 只编表版，`./build.sh`（或 `all`）两个都编。风味开关 `Flavor.java` 由构建脚本在构建期生成，构建结束即删，不进仓库。签名用专用 keystore（`signing/cbus.jks`，**不在本仓库里**，密码文件也不在），证书 SHA-256 指纹 `7f9657ca…`，后续版本必须用同一 keystore 才能覆盖安装。
 
+手表融合定位要 Play Services：`build.sh` 首次构建时自动从 Google Maven 下载 4 个 AAR（`play-services-location 21.0.1`、`play-services-base 18.1.0`、`play-services-basement 18.1.0`、`play-services-tasks 18.0.2`，按 location 21.0.1 的 POM 锁定版本，带 SHA-256 校验），解出 `classes.jar` 到本地 `libs/`（**不进仓库**，构建时下载）。AndroidManifest 里手写了 `com.google.android.gms.version` meta-data（12451000，取自 basement 18.1.0），正常 Gradle 构建会从 AAR 合并进来，手工打包没有这一步。d8 会报几条 androidx 缺失的警告（gms 内部几个用不到的类），不影响出包；APK 会因此变大约 280KB（v1.9 两个包各约 353KB）。
+
 ## 版本
 
 | 版本 | 日期 | 变化 |
@@ -42,12 +44,13 @@
 | v1.6 | 2026-12-06 | 分两个版本：笔版（com.gubhost.cbus，横屏）与表版（com.gubhost.cbus.watch，竖屏小字）；服务器改自定义域名 cbus.atlus.qzz.io，不再用 workers.dev；v1.5 单版本作废 |
 | v1.7 | 2026-12-06 | 手表定位修复：GPS + WiFi 并行、先到先用（之前只等 GPS，室内永远超时）；线路详情改车来了式横向排版（站点沿横线排，车在站上方，点站名改目标站）+「⇄ 换方向」按钮（detail 返回的 reverseDirection）；detail 与 realtime 并行请求；手表版也 30 秒自动刷新；手表排版再小两档（按钮高 dp(36)、字 13sp，车号/路线信息再小一格） |
 | v1.8 | 2026-12-06 | 搜索加「按线路」：搜线路号（如 977）按方向列出，点一个进全线，目标站默认首站；定位失败显示具体原因（没给权限 / 设备无定位服务及实际 provider 清单 / 12 秒超时）；定位失败自动用上次站点，不用每次手动搜 |
+| v1.9 | 2026-12-06 | 搜索框修好：输入框单独占一整行（之前被两个 88dp 下限的 Button 挤到 0 宽，手表上看不到），白底灰边框，键盘搜索键直搜；所有横排 Button 加 setMinWidth(0)；手表定位改融合定位优先（Play Services Fused Location，墨迹天气同款，室内靠 WiFi 定位），不行再走系统 GPS + WiFi；定位失败且没有上次站点时不再自动跳搜索页，留在主界面显示失败原因 |
 
 每版的构建验证记录见 `logs/`。
 
 ## 目录
 
-- `app/` — 源码（MainActivity / LineActivity / SearchActivity / Api）与 AndroidManifest
+- `app/` — 源码（MainActivity / LineActivity / SearchActivity / Api / FusedLocator）与 AndroidManifest
 - `build.sh` — 手动打包脚本
 - `docs/` — 地铁实时数据调研报告（深圳版、扩大范围版、全国版）
 - `logs/` — 每次构建、部署的日志
