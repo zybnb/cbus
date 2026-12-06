@@ -28,6 +28,9 @@ public class SearchActivity extends Activity {
     private ArrayAdapter<String> adapter;
     private final List<String> labels = new ArrayList<String>();
     private final List<JSONObject> stations = new ArrayList<JSONObject>();
+    private final List<JSONObject> lines = new ArrayList<JSONObject>(); // 每项一个方向：lineId/lineName/endSn/isSubway
+    private int mode = 0; // 0 按站名，1 按线路
+    private Button stationModeBtn, lineModeBtn;
     private boolean watchMode = false;
 
     // 风味开关：构建期由 build.sh 生成 Flavor.java 决定，不再按屏幕检测
@@ -47,6 +50,26 @@ public class SearchActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(watchMode ? dp(24) : 12, watchMode ? dp(8) : 8, watchMode ? dp(24) : 12, watchMode ? dp(8) : 8);
+
+        // 搜索方式切换：按站名 / 按线路
+        LinearLayout modeRow = new LinearLayout(this);
+        modeRow.setOrientation(LinearLayout.HORIZONTAL);
+        stationModeBtn = new Button(this);
+        stationModeBtn.setText("按站名");
+        if (watchMode) stationModeBtn.setTextSize(12);
+        stationModeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { setMode(0); }
+        });
+        modeRow.addView(stationModeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        lineModeBtn = new Button(this);
+        lineModeBtn.setText("按线路");
+        if (watchMode) lineModeBtn.setTextSize(12);
+        lineModeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { setMode(1); }
+        });
+        modeRow.addView(lineModeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        root.addView(modeRow);
+        paintModeBtns();
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -90,6 +113,10 @@ public class SearchActivity extends Activity {
         listView.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override
             public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
+                if (mode == 1) {
+                    openLine(position);
+                    return;
+                }
                 JSONObject s = stations.get(position);
                 if (s.optBoolean("isSubway")) {
                     Toast.makeText(SearchActivity.this, "地铁暂无实时到站数据，选不了", Toast.LENGTH_SHORT).show();
@@ -111,6 +138,75 @@ public class SearchActivity extends Activity {
         setContentView(root);
     }
 
+    private void setMode(int m) {
+        if (mode == m) return;
+        mode = m;
+        paintModeBtns();
+        input.setHint(m == 1 ? "输入线路号，如：977、M302、B977" : "输入站点名，如：平湖、山厦、华强北");
+        input.setText("");
+        labels.clear();
+        stations.clear();
+        lines.clear();
+        adapter.notifyDataSetChanged();
+        hintTv.setText(m == 1 ? "点一条线路看全线到站，目标站默认首站，进去后点站名可改。"
+                : "点一个公交站设为我的站点。地铁站暂无实时数据，不能选。");
+    }
+
+    private void paintModeBtns() {
+        int on = Color.rgb(21, 101, 192);
+        int off = Color.rgb(189, 189, 189);
+        stationModeBtn.setBackgroundColor(mode == 0 ? on : off);
+        stationModeBtn.setTextColor(Color.WHITE);
+        lineModeBtn.setBackgroundColor(mode == 1 ? on : off);
+        lineModeBtn.setTextColor(Color.WHITE);
+    }
+
+    // 按线路：点一个方向，先拉 detail 拿首站当目标站，再进线路页（进去后点站名可改目标站）
+    private void openLine(int position) {
+        final JSONObject d = lines.get(position);
+        if (d.optBoolean("isSubway")) {
+            Toast.makeText(this, "地铁暂无实时到站数据，选不了", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String lineId = d.optString("lineId");
+        final String lineName = d.optString("lineName");
+        final String endSn = d.optString("endSn");
+        hintTv.setText("正在打开 " + lineName + " 路…");
+        String path = "/v1/lines/detail?city_id=" + Api.CITY_ID
+                + "&line_id=" + Api.enc(lineId) + "&lat=0&lng=0";
+        Api.fetch(this, path, new Api.Callback() {
+            @Override
+            public void onOk(JSONObject obj) {
+                try {
+                    JSONArray st = obj.getJSONArray("stations");
+                    if (st.length() == 0) {
+                        hintTv.setText("这条线路没有站点数据");
+                        return;
+                    }
+                    JSONObject first = st.getJSONObject(0);
+                    android.content.Intent in = new android.content.Intent(
+                            SearchActivity.this, LineActivity.class);
+                    in.putExtra("line_id", lineId);
+                    in.putExtra("line_name", lineName);
+                    in.putExtra("end_sn", endSn);
+                    in.putExtra("target_order", first.optInt("order", 1));
+                    in.putExtra("station_id", first.optString("sId"));
+                    in.putExtra("station_name", first.optString("sn"));
+                    in.putExtra("lat", first.optDouble("wgsLat", first.optDouble("lat", 0)));
+                    in.putExtra("lng", first.optDouble("wgsLng", first.optDouble("lng", 0)));
+                    startActivity(in);
+                } catch (Exception e) {
+                    hintTv.setText(watchMode ? "打开失败，请重试" : "打开失败：" + e.getMessage());
+                }
+            }
+
+            @Override
+            public void onErr(String msg) {
+                hintTv.setText(watchMode ? "打开失败，请检查网络" : "打开失败：" + msg);
+            }
+        });
+    }
+
     private void search() {
         final String kw = input.getText().toString().trim();
         if (kw.isEmpty()) return;
@@ -122,18 +218,48 @@ public class SearchActivity extends Activity {
                 try {
                     labels.clear();
                     stations.clear();
-                    JSONArray arr = obj.optJSONArray("stations");
-                    if (arr != null) {
-                        for (int i = 0; i < arr.length(); i++) {
-                            JSONObject s = arr.getJSONObject(i);
-                            stations.add(s);
-                            labels.add(s.optString("sn") + (s.optBoolean("isSubway") ? "（地铁站）" : "（公交站）"));
+                    lines.clear();
+                    if (mode == 1) {
+                        // 按线路：同一线路的两个方向各占一行（lineId/startSn/endSn 都在 directions 里）
+                        JSONArray arr = obj.optJSONArray("lines");
+                        if (arr != null) {
+                            for (int i = 0; i < arr.length(); i++) {
+                                JSONObject l = arr.getJSONObject(i);
+                                JSONArray dirs = l.optJSONArray("directions");
+                                if (dirs == null || dirs.length() == 0) continue;
+                                for (int j = 0; j < dirs.length(); j++) {
+                                    JSONObject dir = dirs.getJSONObject(j);
+                                    JSONObject row = new JSONObject();
+                                    row.put("lineId", dir.optString("lineId"));
+                                    row.put("lineName", l.optString("name"));
+                                    row.put("startSn", dir.optString("startSn"));
+                                    row.put("endSn", dir.optString("endSn"));
+                                    row.put("isSubway", l.optBoolean("isSubway"));
+                                    lines.add(row);
+                                    labels.add(l.optString("name") + " 路 · "
+                                            + dir.optString("startSn") + " → " + dir.optString("endSn")
+                                            + (l.optBoolean("isSubway") ? "（地铁）" : ""));
+                                }
+                            }
                         }
+                        adapter.notifyDataSetChanged();
+                        hintTv.setText(labels.isEmpty()
+                                ? "没找到这条线路，换个线路号试试"
+                                : "找到 " + labels.size() + " 个方向，点一个看全线到站");
+                    } else {
+                        JSONArray arr = obj.optJSONArray("stations");
+                        if (arr != null) {
+                            for (int i = 0; i < arr.length(); i++) {
+                                JSONObject s = arr.getJSONObject(i);
+                                stations.add(s);
+                                labels.add(s.optString("sn") + (s.optBoolean("isSubway") ? "（地铁站）" : "（公交站）"));
+                            }
+                        }
+                        adapter.notifyDataSetChanged();
+                        hintTv.setText(labels.isEmpty()
+                                ? "没找到这个站点，换个关键词试试"
+                                : "找到 " + labels.size() + " 个站点，点一个设为我的站点");
                     }
-                    adapter.notifyDataSetChanged();
-                    hintTv.setText(labels.isEmpty()
-                            ? "没找到这个站点，换个关键词试试"
-                            : "找到 " + labels.size() + " 个站点，点一个设为我的站点");
                 } catch (Exception e) {
                     hintTv.setText(watchMode ? "解析失败，请重试" : "解析失败：" + e.getMessage());
                 }

@@ -53,6 +53,8 @@ public class MainActivity extends Activity {
     private boolean locating = false;
     private LocationManager locationManager;
     private LocationListener locationListener;
+    // 诊断用：本次定位开始时看到的 provider 清单与缓存位置（写进日志，也显示在失败文案里）
+    private String locDiag = "";
 
     static class LineItem {
         String lineId, name, endSn, status, firstTime, lastTime;
@@ -330,8 +332,10 @@ public class MainActivity extends Activity {
             if (granted) {
                 startLocating();
             } else {
-                Toast.makeText(this, "没给定位权限，请手动选站", Toast.LENGTH_LONG).show();
-                startActivity(new Intent(this, SearchActivity.class));
+                // 权限被拒：有上次站点就用它，没才去搜索页
+                android.util.Log.w("Cbus", "locate failed: permission denied");
+                Toast.makeText(this, "没给定位权限", Toast.LENGTH_LONG).show();
+                loadSavedOrSearch("定位权限没给");
             }
         }
     }
@@ -343,28 +347,36 @@ public class MainActivity extends Activity {
         try {
             locationManager = (LocationManager) getSystemService(LOCATION_SERVICE);
             if (locationManager == null) {
-                throw new IllegalStateException(watchMode ? "手表没有定位服务" : "这台笔没有网络定位服务");
+                throw new IllegalStateException("没有定位服务");
             }
-            // 先用最近一次的缓存位置（10 分钟内有效）：GPS 和网络各取一个，哪个新鲜用哪个
+            // 诊断：先记下设备上实际有哪些 provider、缓存位置有没有值
+            locDiag = providerSummary();
             Location last = null;
+            Location gLast = null, nLast = null;
             try {
-                Location g = null, n = null;
                 if (locationManager.getAllProviders().contains(LocationManager.GPS_PROVIDER)) {
-                    g = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER);
+                    gLast = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER);
                 }
                 if (locationManager.getAllProviders().contains(LocationManager.NETWORK_PROVIDER)) {
-                    n = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+                    nLast = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
                 }
-                last = fresher(g, n);
+                last = fresher(gLast, nLast);
             } catch (SecurityException ignored) {
             }
+            android.util.Log.w("Cbus", "locate start: providers=" + locDiag
+                    + " lastKnown gps=" + lastKnownDesc(gLast)
+                    + " net=" + lastKnownDesc(nLast));
             if (last != null && System.currentTimeMillis() - last.getTime() < 10 * 60 * 1000) {
                 locating = false;
+                android.util.Log.i("Cbus", "locate ok (cache): age="
+                        + ((System.currentTimeMillis() - last.getTime()) / 1000) + "s");
                 useLocation(last);
                 return;
             }
             locationListener = new LocationListener() {
                 @Override public void onLocationChanged(Location location) {
+                    android.util.Log.i("Cbus", "locate ok (live): provider=" + location.getProvider()
+                            + " lat=" + location.getLatitude() + " lng=" + location.getLongitude());
                     stopLocating();
                     useLocation(location);
                 }
@@ -387,18 +399,63 @@ public class MainActivity extends Activity {
                 requested = true;
             }
             if (!requested) {
-                throw new IllegalStateException(watchMode ? "手表没有定位服务" : "这台笔没有网络定位服务");
+                throw new IllegalStateException("设备无定位服务（" + locDiag + "）");
             }
             handler.postDelayed(locTimeout, 12000);
         } catch (Exception e) {
             locating = false;
-            statusTv.setText(watchMode ? "定位失败，请手动选站" : "定位失败：" + e.getMessage() + "，请手动选站");
-            Toast.makeText(this, "WiFi 定位失败，请手动选站", Toast.LENGTH_LONG).show();
+            // 具体原因显示出来：无定位服务时带上实际存在的 provider 清单
+            String reason = "定位失败：" + e.getMessage();
+            android.util.Log.w("Cbus", "locate failed: " + e.getMessage()
+                    + " providers=" + locDiag, e);
+            statusTv.setText(watchMode ? shortLocReason(reason) : reason);
+            Toast.makeText(this, "定位失败", Toast.LENGTH_LONG).show();
+            loadSavedOrSearch(reason);
+        }
+    }
+
+    // 手表屏幕小：失败原因只留关键句（provider 清单保留，完整信息在日志里）
+    private String shortLocReason(String reason) {
+        if (reason == null) return "定位失败";
+        if (reason.contains("无定位服务")) return reason;
+        if (reason.contains("超时")) return reason;
+        if (reason.length() <= 20) return reason;
+        return "定位失败";
+    }
+
+    // 记住上次站点：定位失败/超时/没给权限时自动用它，不用每次都手动搜。
+    // 有保存的站点就直接加载它并显示原因；没有才去搜索页（首次启动就是这样）。
+    private void loadSavedOrSearch(String reason) {
+        android.util.Log.w("Cbus", "locate failed, fallback check: reason=" + reason
+                + " saved=" + (hasStation() ? stationName() + "/" + stationId() : "none"));
+        if (hasStation()) {
+            stationTv.setText(stationName());
+            statusTv.setText(reason + "，已用上次站点：" + stationName());
+            load();
+            handler.removeCallbacks(tick);
+            handler.postDelayed(tick, 30000);
+        } else {
             startActivity(new Intent(this, SearchActivity.class));
         }
     }
 
-    // 两个缓存位置里取时间戳更新的那个（任一为空就取另一个）
+    // 定位诊断：当前设备实际存在的 provider 清单（GPS / 网络 / 一个都没有）
+    private String providerSummary() {
+        if (locationManager == null) return "未知";
+        java.util.List<String> all = locationManager.getAllProviders();
+        boolean gps = all.contains(LocationManager.GPS_PROVIDER);
+        boolean net = all.contains(LocationManager.NETWORK_PROVIDER);
+        if (gps && net) return "GPS+网络";
+        if (gps) return "仅GPS";
+        if (net) return "仅网络";
+        return "无定位服务";
+    }
+
+    private static String lastKnownDesc(Location l) {
+        if (l == null) return "无缓存";
+        long ageMin = (System.currentTimeMillis() - l.getTime()) / 60000;
+        return "有缓存（" + ageMin + "分钟前）";
+    }
     private static Location fresher(Location a, Location b) {
         if (a == null) return b;
         if (b == null) return a;
@@ -410,9 +467,12 @@ public class MainActivity extends Activity {
         public void run() {
             if (!locating) return;
             stopLocating();
-            statusTv.setText("定位超时（12 秒没拿到位置），请手动选站");
-            Toast.makeText(MainActivity.this, "定位超时，请手动选站", Toast.LENGTH_LONG).show();
-            startActivity(new Intent(MainActivity.this, SearchActivity.class));
+            // 超时也要说清：等了 12 秒，两个 provider 一个回调都没回来，当时设备上有哪些 provider
+            String reason = "定位超时：12 秒没拿到位置（" + locDiag + "）";
+            android.util.Log.w("Cbus", "locate timeout: " + reason);
+            statusTv.setText(watchMode ? "定位超时 12 秒（" + locDiag + "）" : reason);
+            Toast.makeText(MainActivity.this, "定位超时", Toast.LENGTH_LONG).show();
+            loadSavedOrSearch(reason);
         }
     };
 
@@ -526,6 +586,10 @@ public class MainActivity extends Activity {
                         }
                     }
                     adapter.notifyDataSetChanged();
+                    // 记住上次站点（含它在第一条线路上的站序，供下次定位失败时直接用）
+                    if (!items.isEmpty()) {
+                        prefs().edit().putInt("station_order", items.get(0).targetOrder).apply();
+                    }
                     statusTv.setText(watchMode
                             ? "更新于 " + new SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(new Date())
                             : "深圳 · " + items.size() + " 条线路 · 更新于 "
