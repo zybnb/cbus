@@ -15,6 +15,8 @@ import android.location.LocationManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.text.TextUtils;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
@@ -80,12 +82,9 @@ public class MainActivity extends Activity {
         }
     }
 
+    // 风味开关：构建期由 build.sh 生成 Flavor.java 决定，不再按屏幕检测
     private boolean isWatch() {
-        Configuration cfg = getResources().getConfiguration();
-        boolean round = false;
-        if (Build.VERSION.SDK_INT >= 23) round = cfg.isScreenRound();
-        int sw = cfg.smallestScreenWidthDp;
-        return round || (sw > 0 && sw < 240);
+        return Flavor.WATCH;
     }
 
     private int dp(int v) {
@@ -98,26 +97,32 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.rgb(240, 240, 240));
-        root.setPadding(8, 6, 8, 6);
+        root.setPadding(dp(24), dp(8), dp(24), dp(8));
 
         stationTv = new TextView(this);
-        stationTv.setTextSize(24);
+        stationTv.setTextSize(18);
         stationTv.setTypeface(Typeface.DEFAULT_BOLD);
         stationTv.setTextColor(Color.WHITE);
         stationTv.setText("定位中…");
-        stationTv.setPadding(12, 8, 12, 8);
+        stationTv.setSingleLine(true);
+        stationTv.setEllipsize(TextUtils.TruncateAt.END);
+        stationTv.setGravity(Gravity.CENTER);
+        stationTv.setPadding(dp(8), dp(6), dp(8), dp(6));
         stationTv.setBackgroundColor(Color.rgb(13, 71, 161));
         root.addView(stationTv, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         statusTv = new TextView(this);
-        statusTv.setTextSize(14);
+        statusTv.setTextSize(12);
+        statusTv.setSingleLine(true);
+        statusTv.setEllipsize(TextUtils.TruncateAt.END);
+        statusTv.setGravity(Gravity.CENTER);
         statusTv.setTextColor(Color.DKGRAY);
         root.addView(statusTv);
 
         listView = new ListView(this);
         listView.setDivider(new ColorDrawable(Color.TRANSPARENT));
-        listView.setDividerHeight(dp(8));
+        listView.setDividerHeight(dp(6));
         adapter = new LineAdapter();
         listView.setAdapter(adapter);
         listView.setOnItemClickListener(new AdapterView.OnItemClickListener() {
@@ -133,19 +138,22 @@ public class MainActivity extends Activity {
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         Button refreshBtn = new Button(this);
         refreshBtn.setText("刷新");
+        refreshBtn.setTextSize(16);
         styleHeaderBtn(refreshBtn);
-        btnRow.addView(refreshBtn, new LinearLayout.LayoutParams(0, dp(56), 1));
+        btnRow.addView(refreshBtn, new LinearLayout.LayoutParams(0, dp(44), 1));
         Button locateBtn = new Button(this);
         locateBtn.setText("定位");
+        locateBtn.setTextSize(16);
         styleHeaderBtn(locateBtn);
         locateBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { locateAndLoad(); }
         });
-        btnRow.addView(locateBtn, new LinearLayout.LayoutParams(0, dp(56), 1));
+        btnRow.addView(locateBtn, new LinearLayout.LayoutParams(0, dp(44), 1));
         root.addView(btnRow);
 
         Button searchBtn = new Button(this);
         searchBtn.setText("换站");
+        searchBtn.setTextSize(16);
         styleHeaderBtn(searchBtn);
         searchBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -153,7 +161,7 @@ public class MainActivity extends Activity {
             }
         });
         root.addView(searchBtn, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
 
         setContentView(root);
     }
@@ -368,7 +376,7 @@ public class MainActivity extends Activity {
             handler.postDelayed(locTimeout, 12000);
         } catch (Exception e) {
             locating = false;
-            statusTv.setText("定位失败：" + e.getMessage() + "，请手动选站");
+            statusTv.setText(watchMode ? "定位失败，请手动选站" : "定位失败：" + e.getMessage() + "，请手动选站");
             Toast.makeText(this, "WiFi 定位失败，请手动选站", Toast.LENGTH_LONG).show();
             startActivity(new Intent(this, SearchActivity.class));
         }
@@ -423,13 +431,13 @@ public class MainActivity extends Activity {
                     handler.removeCallbacks(tick);
                     if (!watchMode) handler.postDelayed(tick, 30000);
                 } catch (Exception ex) {
-                    statusTv.setText("定位到了，但站点解析失败：" + ex.getMessage());
+                    statusTv.setText(watchMode ? "站点解析失败，请重试" : "定位到了，但站点解析失败：" + ex.getMessage());
                 }
             }
 
             @Override
             public void onErr(String msg) {
-                statusTv.setText("定位到了，但查附近站点失败：" + msg);
+                statusTv.setText(watchMode ? "查附近站点失败，请检查网络" : "定位到了，但查附近站点失败：" + msg);
             }
         });
     }
@@ -495,18 +503,20 @@ public class MainActivity extends Activity {
                         }
                     }
                     adapter.notifyDataSetChanged();
-                    statusTv.setText("深圳 · " + items.size() + " 条线路 · 更新于 "
+                    statusTv.setText(watchMode
+                            ? "更新于 " + new SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(new Date())
+                            : "深圳 · " + items.size() + " 条线路 · 更新于 "
                             + new SimpleDateFormat("HH:mm:ss", Locale.CHINA).format(new Date())
                             + " · 每30秒自动刷新");
                 } catch (Exception e) {
-                    statusTv.setText("数据解析失败：" + e.getMessage());
+                    statusTv.setText(watchMode ? "数据解析失败，请重试" : "数据解析失败：" + e.getMessage());
                 }
             }
 
             @Override
             public void onErr(String msg) {
                 loading = false;
-                statusTv.setText("刷新失败：" + msg + "（检查 WiFi 后点刷新重试）");
+                statusTv.setText(watchMode ? "刷新失败，请检查网络" : "刷新失败：" + msg + "（检查 WiFi 后点刷新重试）");
             }
         });
     }
@@ -581,16 +591,16 @@ public class MainActivity extends Activity {
             row = new LinearLayout(MainActivity.this);
             row.setOrientation(LinearLayout.VERTICAL);
             row.setBackgroundColor(Color.WHITE);
-            row.setPadding(dp(14), dp(10), dp(14), dp(10));
+            row.setPadding(dp(10), dp(8), dp(10), dp(8));
             title = new TextView(MainActivity.this);
-            title.setTextSize(24);
+            title.setTextSize(18);
             title.setTypeface(Typeface.DEFAULT_BOLD);
             title.setTextColor(Color.rgb(13, 71, 161));
             dest = new TextView(MainActivity.this);
-            dest.setTextSize(15);
+            dest.setTextSize(13);
             dest.setTextColor(Color.rgb(90, 90, 90));
             eta = new TextView(MainActivity.this);
-            eta.setTextSize(22);
+            eta.setTextSize(18);
             eta.setTypeface(Typeface.DEFAULT_BOLD);
             eta.setTextColor(Color.rgb(21, 101, 192));
             row.addView(title);

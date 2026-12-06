@@ -28,30 +28,43 @@ public class SearchActivity extends Activity {
     private ArrayAdapter<String> adapter;
     private final List<String> labels = new ArrayList<String>();
     private final List<JSONObject> stations = new ArrayList<JSONObject>();
+    private boolean watchMode = false;
+
+    // 风味开关：构建期由 build.sh 生成 Flavor.java 决定，不再按屏幕检测
+    private boolean isWatch() {
+        return Flavor.WATCH;
+    }
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        watchMode = isWatch();
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(12, 8, 12, 8);
+        root.setPadding(watchMode ? dp(24) : 12, watchMode ? dp(8) : 8, watchMode ? dp(24) : 12, watchMode ? dp(8) : 8);
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         input = new EditText(this);
         input.setHint("输入站点名，如：平湖、山厦、华强北");
         input.setSingleLine(true);
-        input.setTextSize(17);
+        input.setTextSize(watchMode ? 16 : 17);
         row.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         Button go = new Button(this);
         go.setText("搜索");
+        if (watchMode) go.setTextSize(14);
         go.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { search(); }
         });
         row.addView(go);
         Button back = new Button(this);
         back.setText("返回");
+        if (watchMode) back.setTextSize(14);
         back.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { finish(); }
         });
@@ -59,13 +72,20 @@ public class SearchActivity extends Activity {
         root.addView(row);
 
         hintTv = new TextView(this);
-        hintTv.setTextSize(13);
+        hintTv.setTextSize(watchMode ? 12 : 13);
         hintTv.setTextColor(Color.DKGRAY);
         hintTv.setText("点一个公交站设为我的站点。地铁站暂无实时数据，不能选。");
         root.addView(hintTv);
 
         listView = new ListView(this);
-        adapter = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, labels);
+        adapter = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, labels) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                View v = super.getView(position, convertView, parent);
+                if (v instanceof TextView) ((TextView) v).setTextSize(watchMode ? 16 : 17);
+                return v;
+            }
+        };
         listView.setAdapter(adapter);
         listView.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override
@@ -115,13 +135,13 @@ public class SearchActivity extends Activity {
                             ? "没找到这个站点，换个关键词试试"
                             : "找到 " + labels.size() + " 个站点，点一个设为我的站点");
                 } catch (Exception e) {
-                    hintTv.setText("解析失败：" + e.getMessage());
+                    hintTv.setText(watchMode ? "解析失败，请重试" : "解析失败：" + e.getMessage());
                 }
             }
 
             @Override
             public void onErr(String msg) {
-                hintTv.setText("搜索失败：" + msg);
+                hintTv.setText(watchMode ? "搜索失败，请检查网络" : "搜索失败：" + msg);
             }
         });
     }

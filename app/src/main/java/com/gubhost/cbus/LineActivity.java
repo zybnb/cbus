@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.text.TextUtils;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
@@ -37,12 +38,13 @@ public class LineActivity extends Activity {
     private boolean loading = false;
     private boolean watchMode = false;
 
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density);
+    }
+
+    // 风味开关：构建期由 build.sh 生成 Flavor.java 决定，不再按屏幕检测
     private boolean isWatch() {
-        Configuration cfg = getResources().getConfiguration();
-        boolean round = false;
-        if (Build.VERSION.SDK_INT >= 23) round = cfg.isScreenRound();
-        int sw = cfg.smallestScreenWidthDp;
-        return round || (sw > 0 && sw < 240);
+        return Flavor.WATCH;
     }
 
     @Override
@@ -64,7 +66,7 @@ public class LineActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(12, 8, 12, 8);
+        root.setPadding(watchMode ? dp(24) : 12, watchMode ? dp(8) : 8, watchMode ? dp(24) : 12, watchMode ? dp(8) : 8);
         root.setBackgroundColor(Color.rgb(240, 240, 240));
 
         LinearLayout header = new LinearLayout(this);
@@ -72,13 +74,16 @@ public class LineActivity extends Activity {
         header.setBackgroundColor(Color.rgb(13, 71, 161));
         header.setPadding(10, 6, 10, 6);
         titleTv = new TextView(this);
-        titleTv.setTextSize(20);
+        titleTv.setTextSize(watchMode ? 16 : 20);
+        titleTv.setSingleLine(true);
+        titleTv.setEllipsize(TextUtils.TruncateAt.END);
         titleTv.setTypeface(Typeface.DEFAULT_BOLD);
         titleTv.setTextColor(Color.WHITE);
         titleTv.setText(lineName + " 路 → " + endSn);
         header.addView(titleTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         Button back = new Button(this);
         back.setText("返回");
+        if (watchMode) back.setTextSize(14);
         back.setBackgroundColor(Color.rgb(21, 101, 192));
         back.setTextColor(Color.WHITE);
         back.setOnClickListener(new View.OnClickListener() {
@@ -87,6 +92,7 @@ public class LineActivity extends Activity {
         header.addView(back);
         Button refresh = new Button(this);
         refresh.setText("刷新");
+        if (watchMode) refresh.setTextSize(14);
         refresh.setBackgroundColor(Color.rgb(21, 101, 192));
         refresh.setTextColor(Color.WHITE);
         refresh.setOnClickListener(new View.OnClickListener() {
@@ -96,7 +102,7 @@ public class LineActivity extends Activity {
         root.addView(header);
 
         etaTv = new TextView(this);
-        etaTv.setTextSize(17);
+        etaTv.setTextSize(watchMode ? 15 : 17);
         etaTv.setTextColor(Color.rgb(0, 90, 160));
         etaTv.setText("正在加载…");
         root.addView(etaTv);
@@ -166,7 +172,7 @@ public class LineActivity extends Activity {
                     adapter.notifyDataSetChanged();
                     if (targetOrder > 0) listView.setSelection(Math.max(0, targetOrder - 3));
                 } catch (Exception e) {
-                    etaTv.setText("站点数据解析失败：" + e.getMessage());
+                    etaTv.setText(watchMode ? "站点数据解析失败" : "站点数据解析失败：" + e.getMessage());
                 }
                 loadEta();
             }
@@ -174,7 +180,7 @@ public class LineActivity extends Activity {
             @Override
             public void onErr(String msg) {
                 loading = false;
-                etaTv.setText("加载失败：" + msg);
+                etaTv.setText(watchMode ? "加载失败，请检查网络" : "加载失败：" + msg);
             }
         });
     }
@@ -228,7 +234,7 @@ public class LineActivity extends Activity {
             @Override
             public void onErr(String msg) {
                 loading = false;
-                etaTv.setText("到站刷新失败：" + msg);
+                etaTv.setText(watchMode ? "到站刷新失败，请检查网络" : "到站刷新失败：" + msg);
             }
         });
     }
@@ -241,7 +247,7 @@ public class LineActivity extends Activity {
             TextView tv;
             if (convertView == null) {
                 tv = new TextView(LineActivity.this);
-                tv.setTextSize(watchMode ? 20 : 16);
+                tv.setTextSize(16);
                 tv.setPadding(10, 6, 10, 6);
             } else {
                 tv = (TextView) convertView;

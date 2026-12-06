@@ -5,6 +5,8 @@ import android.content.SharedPreferences;
 
 import org.json.JSONObject;
 
+import android.util.Log;
+
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
@@ -12,7 +14,7 @@ import java.net.URL;
 import java.net.URLEncoder;
 
 public class Api {
-    public static final String DEFAULT_BASE = "https://cbus-api.uymmers.workers.dev";
+    public static final String DEFAULT_BASE = "https://cbus.atlus.qzz.io";
     public static final String CITY_ID = "014"; // 深圳
 
     public static SharedPreferences prefs(Context c) {
@@ -34,7 +36,7 @@ public class Api {
             conn = (HttpURLConnection) url.openConnection();
             conn.setConnectTimeout(10000);
             conn.setReadTimeout(20000);
-            conn.setRequestProperty("User-Agent", "Cbus/1.5 (Android)");
+            conn.setRequestProperty("User-Agent", "Cbus/1.6 (Android)");
             conn.setRequestProperty("Accept", "application/json");
             int code = conn.getResponseCode();
             BufferedReader br = new BufferedReader(new InputStreamReader(
@@ -52,6 +54,16 @@ public class Api {
         } finally {
             if (conn != null) conn.disconnect();
         }
+    }
+
+    // 手表屏幕小，只给一句短提示；完整错误只写日志
+    public static String shortErr(String msg) {
+        if (msg == null || msg.isEmpty()) return "请检查网络";
+        if (msg.contains("failed to connect") || msg.contains("timeout")
+                || msg.contains("Unable to resolve host") || msg.contains("ConnectException")
+                || msg.contains("SocketTimeout")) return "连不上服务器，请检查网络";
+        if (msg.length() <= 12) return msg;
+        return "请检查网络";
     }
 
     public static String enc(String s) {
@@ -77,6 +89,7 @@ public class Api {
                         @Override public void run() { cb.onOk(obj); }
                     });
                 } catch (final Exception e) {
+                    Log.w("Cbus", "fetch failed: " + path, e);
                     post(c, new Runnable() {
                         @Override public void run() { cb.onErr(e.getMessage() == null ? "网络错误" : e.getMessage()); }
                     });
