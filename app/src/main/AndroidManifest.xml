@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.gubhost.cbus"
-    android:versionCode="10"
-    android:versionName="1.9">
+    android:versionCode="11"
+    android:versionName="1.10">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -13,10 +13,12 @@
         android:icon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.DeviceDefault.Light"
         android:usesCleartextTraffic="true">
-        <!-- Play Services 版本号：融合定位（Fused Location）要读它。
+        <!-- Play Services 版本号：融合定位（Fused Location）要读它，只给表版用。
              正常 Gradle 构建会从 play-services-basement 的 AAR Manifest 合并进来；
              手工打包没有合并这一步，这里按 basement 18.1.0 的值（12451000）手写。
-             没它时 isGooglePlayServicesAvailable 可能直接报 SERVICE_INVALID。 -->
+             没它时 isGooglePlayServicesAvailable 可能直接报 SERVICE_INVALID。
+             笔版构建时 build.sh 会把这段注释和下面的 meta-data 一起去掉：
+             笔上没有 Play Services，笔版 dex 里也没有任何 gms 类。 -->
         <meta-data
             android:name="com.google.android.gms.version"
             android:value="12451000" />
