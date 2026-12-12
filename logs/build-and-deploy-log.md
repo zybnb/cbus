@@ -99,6 +99,19 @@
 - 验证（两个 APK 都过）：badging 包名与版本各对（均为 v10/1.9）；Manifest 方向各对（笔 0=横屏、表 1=竖屏）；zipalign 通过；apksigner verify 通过，证书指纹仍是 7f9657ca…；resources.arsc Stored；dex 含全部新代码（FusedLocator、getCurrentLocation、getFusedLocationProviderClient 在 dex 里；中文串“融合定位”“输入站名”“输入线路号”“已用上次站点”都在），dex 里只有 cbus.atlus.qzz.io，没有 workers.dev、没有 penbus；方法数 6,485，远低于 64K 单 dex 上限；dexdump 核对 isWatch()：笔版返回 0、表版返回 1；Manifest 里 gms.version meta-data = 12451000 已确认。Flavor.java 构建结束已删，不在仓库里。
 - 没验证的：真机未测——融合定位在表上到底几秒拿到、如果表上根本没有 Google Play Services（国行 Wear OS 常见）会立刻走 fallback，那定位还是老样子，只能靠记住的上次站点 + 手动搜；搜索框在 360 圆屏上是不是真能看见、键盘搜索键好不好使，都要 Isaac 在表上实测；笔版同理（笔版不走融合定位，行为应与 v1.8 一致）。
 
+## v1.10 — 2026-12-13（笔版首测修复：紧凑排版 + 笔版不带 Play Services 代码）
+
+- versionCode 11，versionName 1.10。Isaac 在词典笔（小天才 Q5 Pro，Android 7 横屏）上第一次真机试笔版 v1.9：能进去，但“往下滑不到，根本就选择不了站点”。这是笔版的首次真机测试（之前所有真机反馈都来自手表）。判断：笔版各页把高大的固定行（主界面顶栏四个默认高度 Button + 22sp 站名 + 状态行；搜索页模式行 + 输入行 + 按钮行 + 提示）叠在 weight-1 的 ListView 上面，词典笔横屏高度本来就矮（若系统报的 density 偏高，dp 高度还会更大），列表区被挤成一条缝，滑不动也点不中。
+- 笔版排版紧凑化（只动笔版，表版尺寸/行为不变；按最少约 240dp 高设计，固定 chrome 压到约三成，列表拿走剩下的高度）：
+  - 主界面（MainActivity.buildPenUI）：root 内边距改 dp(8,4)；顶栏内边距 dp(8,2)、垂直居中，站名 22sp→18sp 单行省略，四个按钮字 14sp、高 dp(36)（setMinWidth(0) 本来就有）；状态行 13sp→12sp 单行省略；列表分隔线 dp(8)→dp(4)。固定 chrome 约 63dp（240dp 的约 26%），列表区约 177dp。线路行也改小：内边距 dp(10,6)，线路号 24sp→20sp、目的地 14sp→12sp 单行、到站 20sp→18sp、副行 13sp→12sp 单行，行高约 51dp，列表区能看到 3 行多。
+  - 搜索页（SearchActivity 笔版）：root 内边距 dp(8,2)；模式切换按钮高 dp(32)、字 14sp；输入框与搜索/返回改同一行（笔版横屏宽度够：输入框 weight 1 白底灰边框、高 dp(36)、字 15sp，两个按钮高 dp(36)、字 14sp、setMinWidth(0)，输入框不会被挤没——v1.9 手表上输入框单独一行是为圆屏宽度，笔版没这个约束，合并成一行省出一整行高度）；提示 13sp→11sp 单行省略；结果行 17sp→15sp、内边距 dp(10,6)，行高约 30dp。固定 chrome 约 86dp（240dp 的约 36%），结果列表约 154dp，能看到约 5 行。
+  - 线路页（LineActivity 笔版）：root 内边距 dp(8,4)；顶栏内边距 dp(8,2)、垂直居中，标题 20sp→17sp，三个按钮（换方向/返回/刷新）字 14sp、高 dp(36)；到站提示 17sp→15sp 单行省略；底部提示 13sp→11sp 单行；横向条车标区高 dp(36)→dp(32)、车标 16sp→14sp、站名 14sp→13sp。固定 chrome 约 81dp，线路条内容约 90dp，240dp 里装得下。
+- 笔版不带任何 Play Services 代码：v1.9 为了省两套编译路径，把 gms 类一起编进了笔版（笔版 APK 77KB→353KB），但词典笔没有 Play Services、笔版也从不走融合定位，纯属白占。v1.10 起 build.sh 给笔版在 build-out 的 gen 目录里生成一个同接口的 FusedLocator 桩（Callback 接口、构造器、tryLocate 直接返回 false、cancel 空实现，零 gms 引用；构建期生成、不进仓库，跟 Flavor.java 一个套路，桩也不碰源码树），真 FusedLocator.java 从笔版 sources 里排除，gms 的 4 个 jar 不进笔版 javac/d8（ensure_gms_libs 只在编表版时调用，编笔版不用下载任何东西），笔版 Manifest 里的 com.google.android.gms.version meta-data（连同它上面那段注释）由 sed 一并去掉。表版构建路径不变（真 FusedLocator + gms jar + meta-data 都在）。
+- 笔版 `Cbus-Pen.apk`：包名 com.gubhost.cbus，横屏，77 KB（78,821 字节），SHA-256 `9214ea9aa6e0a4e956388501ebf289b5f4bb782505b40a32fc539c94bed9c2ef`。
+- 表版 `Cbus-Watch.apk`：包名 com.gubhost.cbus.watch，竖屏，353 KB（361,445 字节），SHA-256 `e8a67cf099eca244d79068d966fa57e47a2a93d6a49d02bf6b4c4a1634d854bb`。
+- 验证（两个 APK 都过）：badging 包名与版本各对（均为 v11/1.10）；Manifest 方向各对（笔 0=横屏、表 1=竖屏）；zipalign 通过；apksigner verify 通过，证书指纹仍是 7f9657ca…；resources.arsc Stored；笔版 dex 里 com.google.android.gms 引用为 0（dexdump 和 strings 两种查法都是 0），只有 FusedLocator 桩类；笔版 Manifest 里没有 gms meta-data（aapt2 dump xmltree 查过），表版 meta-data 还在；表版 dex 里融合定位类都在（FusedLocationProviderClient、getFusedLocationProviderClient）；两个 dex 里都只有 cbus.atlus.qzz.io，没有 workers.dev；dexdump 核对 isWatch()：笔版返回 0、表版返回 1。Flavor.java 构建结束已删，笔版桩只在 build-out 里，都不在仓库里；仓库副本（cbus-github）与源码逐个 diff 一致，无 libs/。
+- 没验证的：笔版紧凑排版在 Q5 Pro 真机上到底能不能滑、能不能选站，要 Isaac 再试——240dp 是按最矮情况估的高度预算，笔上实际 density 和可用高度没实测过；如果还是挤，下一步要拿到笔的实际分辨率/density 再算。表版这轮只动了笔版分支的代码路径（表版尺寸/行为按设计不变），但没在表上回归实测。
+
 ## 地铁实时调研
 
 - 2026-12-05：深圳版深研，结论是无公开实时接口，唯一真实时在官方小程序/App，无公开 API。见 `docs/metro-realtime-shenzhen-20261205.md`
