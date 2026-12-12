@@ -193,66 +193,83 @@ public class MainActivity extends Activity {
     // ---------- 词典笔横屏 UI ----------
 
     private void buildPenUI() {
-
+        // 笔版排版要紧凑（v1.10）：词典笔横屏高度很矮（按最少约 240dp 设计），
+        // 之前顶栏四个默认高度的按钮 + 大字站名 + 状态行把列表挤成一条缝，
+        // 滑不动也点不中（Isaac 笔上首测：往下滑不到、根本选不了站点）。
+        // 现在顶栏压到 dp(36) 按钮 + 18sp 站名、状态行 12sp 单行，
+        // 固定 chrome 约 63dp（240dp 的约 26%），剩下的高度全给列表。
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(12, 8, 12, 8);
+        root.setPadding(dp(8), dp(4), dp(8), dp(4));
         root.setBackgroundColor(Color.rgb(240, 240, 240));
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
         header.setBackgroundColor(Color.rgb(13, 71, 161));
-        header.setPadding(10, 6, 10, 6);
+        header.setPadding(dp(8), dp(2), dp(8), dp(2));
         stationTv = new TextView(this);
-        stationTv.setTextSize(22);
+        stationTv.setTextSize(18);
         stationTv.setTypeface(Typeface.DEFAULT_BOLD);
         stationTv.setTextColor(Color.WHITE);
+        stationTv.setSingleLine(true);
+        stationTv.setEllipsize(TextUtils.TruncateAt.END);
         stationTv.setText("定位中…");
         header.addView(stationTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
         Button refreshBtn = new Button(this);
         refreshBtn.setText("刷新");
+        refreshBtn.setTextSize(14);
         styleHeaderBtn(refreshBtn);
         refreshBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { load(); }
         });
-        header.addView(refreshBtn);
+        header.addView(refreshBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
 
         Button locateBtn = new Button(this);
         locateBtn.setText("定位");
+        locateBtn.setTextSize(14);
         styleHeaderBtn(locateBtn);
         locateBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { locateAndLoad(); }
         });
-        header.addView(locateBtn);
+        header.addView(locateBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
 
         Button searchBtn = new Button(this);
         searchBtn.setText("换站");
+        searchBtn.setTextSize(14);
         styleHeaderBtn(searchBtn);
         searchBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 startActivity(new Intent(MainActivity.this, SearchActivity.class));
             }
         });
-        header.addView(searchBtn);
+        header.addView(searchBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
 
         Button serverBtn = new Button(this);
         serverBtn.setText("服务器");
+        serverBtn.setTextSize(14);
         styleHeaderBtn(serverBtn);
         serverBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showServerDialog(); }
         });
-        header.addView(serverBtn);
+        header.addView(serverBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
         root.addView(header);
 
         statusTv = new TextView(this);
-        statusTv.setTextSize(13);
+        statusTv.setTextSize(12);
+        statusTv.setSingleLine(true);
+        statusTv.setEllipsize(TextUtils.TruncateAt.END);
         statusTv.setTextColor(Color.DKGRAY);
         root.addView(statusTv);
 
         listView = new ListView(this);
         listView.setDivider(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-        listView.setDividerHeight((int) (8 * getResources().getDisplayMetrics().density));
+        listView.setDividerHeight(dp(4));
         adapter = new LineAdapter();
         listView.setAdapter(adapter);
         listView.setOnItemClickListener(new AdapterView.OnItemClickListener() {
@@ -699,19 +716,23 @@ public class MainActivity extends Activity {
             LinearLayout row;
             TextView lineTv, destTv, etaTv, subTv;
             if (convertView == null) {
+                // 笔版行也要紧凑（v1.10）：横屏高度矮，行高约 51dp，
+                // 240dp 高的屏幕上列表区约 177dp，能看到 3 行多、能滑。
                 row = new LinearLayout(MainActivity.this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setBackgroundColor(Color.WHITE);
-                row.setPadding(14, 10, 14, 10);
+                row.setPadding(dp(10), dp(6), dp(10), dp(6));
 
                 LinearLayout left = new LinearLayout(MainActivity.this);
                 left.setOrientation(LinearLayout.VERTICAL);
                 lineTv = new TextView(MainActivity.this);
-                lineTv.setTextSize(24);
+                lineTv.setTextSize(20);
                 lineTv.setTypeface(Typeface.DEFAULT_BOLD);
                 lineTv.setTextColor(Color.rgb(13, 71, 161));
                 destTv = new TextView(MainActivity.this);
-                destTv.setTextSize(14);
+                destTv.setTextSize(12);
+                destTv.setSingleLine(true);
+                destTv.setEllipsize(TextUtils.TruncateAt.END);
                 destTv.setTextColor(Color.rgb(90, 90, 90));
                 left.addView(lineTv);
                 left.addView(destTv);
@@ -720,11 +741,13 @@ public class MainActivity extends Activity {
                 right.setOrientation(LinearLayout.VERTICAL);
                 right.setGravity(android.view.Gravity.RIGHT);
                 etaTv = new TextView(MainActivity.this);
-                etaTv.setTextSize(20);
+                etaTv.setTextSize(18);
                 etaTv.setTypeface(Typeface.DEFAULT_BOLD);
                 etaTv.setTextColor(Color.rgb(21, 101, 192));
                 subTv = new TextView(MainActivity.this);
-                subTv.setTextSize(13);
+                subTv.setTextSize(12);
+                subTv.setSingleLine(true);
+                subTv.setEllipsize(TextUtils.TruncateAt.END);
                 subTv.setTextColor(Color.rgb(90, 90, 90));
                 subTv.setGravity(android.view.Gravity.RIGHT);
                 right.addView(etaTv);

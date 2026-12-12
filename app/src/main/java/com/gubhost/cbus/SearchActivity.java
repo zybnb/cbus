@@ -51,7 +51,11 @@ public class SearchActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(watchMode ? dp(24) : 12, watchMode ? dp(8) : 8, watchMode ? dp(24) : 12, watchMode ? dp(8) : 8);
+        // 笔版排版要紧凑（v1.10）：横屏高度矮（按最少约 240dp 设计），
+        // 模式行 dp(32) + 输入行 dp(36) + 提示一行 11sp，固定 chrome 约 86dp，
+        // 结果列表拿走剩下的高度（约 154dp），不然列表被挤成一条缝选不了站。
+        root.setPadding(watchMode ? dp(24) : dp(8), watchMode ? dp(8) : dp(2),
+                watchMode ? dp(24) : dp(8), watchMode ? dp(8) : dp(2));
 
         // 搜索方式切换：按站名 / 按线路
         LinearLayout modeRow = new LinearLayout(this);
@@ -59,29 +63,32 @@ public class SearchActivity extends Activity {
         stationModeBtn = new Button(this);
         stationModeBtn.setText("按站名");
         stationModeBtn.setMinWidth(0);
-        if (watchMode) stationModeBtn.setTextSize(12);
+        stationModeBtn.setTextSize(watchMode ? 12 : 14);
         stationModeBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { setMode(0); }
         });
-        modeRow.addView(stationModeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        modeRow.addView(stationModeBtn, new LinearLayout.LayoutParams(0,
+                watchMode ? ViewGroup.LayoutParams.WRAP_CONTENT : dp(32), 1));
         lineModeBtn = new Button(this);
         lineModeBtn.setText("按线路");
         lineModeBtn.setMinWidth(0);
-        if (watchMode) lineModeBtn.setTextSize(12);
+        lineModeBtn.setTextSize(watchMode ? 12 : 14);
         lineModeBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { setMode(1); }
         });
-        modeRow.addView(lineModeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        modeRow.addView(lineModeBtn, new LinearLayout.LayoutParams(0,
+                watchMode ? ViewGroup.LayoutParams.WRAP_CONTENT : dp(32), 1));
         root.addView(modeRow);
         paintModeBtns();
 
-        // 输入框单独占一整行：之前它和搜索/返回两个 Button 挤在一行，
-        // Button 默认 minWidth 是 88dp，两个就 176dp，比手表整行（约 157dp）还宽，
-        // 输入框被挤到 0 宽，根本看不到（v1.8 照片证实）。白底 + 灰边框，看着就是个输入框。
+        // 输入框：白底 + 灰边框，看着就是个输入框。
+        // 手表上它单独占一整行（v1.9 修的：和两个 88dp 下限的 Button 挤一行会被挤到 0 宽）；
+        // 笔版横屏宽度够、高度矮，改成输入框 + 搜索/返回同一行（按钮 setMinWidth(0)，
+        // 输入框 weight 1 拿剩下的宽度，不会被挤没），省出一整行的高度给结果列表。
         input = new EditText(this);
         input.setHint(watchMode ? "输入站名" : "输入站点名，如：平湖、山厦、华强北");
         input.setSingleLine(true);
-        input.setTextSize(watchMode ? 14 : 17);
+        input.setTextSize(watchMode ? 14 : 15);
         input.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         input.setOnEditorActionListener(new TextView.OnEditorActionListener() {
             @Override
@@ -99,33 +106,50 @@ public class SearchActivity extends Activity {
         inputBg.setStroke(dp(1), Color.rgb(158, 158, 158));
         inputBg.setCornerRadius(dp(4));
         input.setBackground(inputBg);
-        input.setPadding(dp(8), dp(6), dp(8), dp(6));
-        input.setMinHeight(dp(40));
-        root.addView(input, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        input.setPadding(dp(8), watchMode ? dp(6) : dp(4), dp(8), watchMode ? dp(6) : dp(4));
+        if (watchMode) input.setMinHeight(dp(40));
 
-        LinearLayout btnRow = new LinearLayout(this);
-        btnRow.setOrientation(LinearLayout.HORIZONTAL);
         Button go = new Button(this);
         go.setText("搜索");
         go.setMinWidth(0);
-        if (watchMode) go.setTextSize(12);
+        go.setTextSize(watchMode ? 12 : 14);
         go.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { search(); }
         });
-        btnRow.addView(go, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         Button back = new Button(this);
         back.setText("返回");
         back.setMinWidth(0);
-        if (watchMode) back.setTextSize(12);
+        back.setTextSize(watchMode ? 12 : 14);
         back.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { finish(); }
         });
-        btnRow.addView(back, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        root.addView(btnRow);
+
+        if (watchMode) {
+            root.addView(input, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout btnRow = new LinearLayout(this);
+            btnRow.setOrientation(LinearLayout.HORIZONTAL);
+            btnRow.addView(go, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            btnRow.addView(back, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            root.addView(btnRow);
+        } else {
+            LinearLayout inputRow = new LinearLayout(this);
+            inputRow.setOrientation(LinearLayout.HORIZONTAL);
+            inputRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            inputRow.addView(input, new LinearLayout.LayoutParams(0, dp(36), 1));
+            inputRow.addView(go, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
+            inputRow.addView(back, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
+            root.addView(inputRow);
+        }
 
         hintTv = new TextView(this);
-        hintTv.setTextSize(watchMode ? 11 : 13);
+        hintTv.setTextSize(11);
+        if (!watchMode) {
+            hintTv.setSingleLine(true);
+            hintTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        }
         hintTv.setTextColor(Color.DKGRAY);
         hintTv.setText("点一个公交站设为我的站点。地铁站暂无实时数据，不能选。");
         root.addView(hintTv);
@@ -135,7 +159,17 @@ public class SearchActivity extends Activity {
             @Override
             public View getView(int position, View convertView, ViewGroup parent) {
                 View v = super.getView(position, convertView, parent);
-                if (v instanceof TextView) ((TextView) v).setTextSize(watchMode ? 14 : 17);
+                if (v instanceof TextView) {
+                    TextView tv = (TextView) v;
+                    if (watchMode) {
+                        tv.setTextSize(14);
+                    } else {
+                        // 笔版结果行紧凑（v1.10）：15sp + 小内边距，行高约 30dp，
+                        // 列表区约 154dp 能看到 5 行，滑得动也点得中
+                        tv.setTextSize(15);
+                        tv.setPadding(dp(10), dp(6), dp(10), dp(6));
+                    }
+                }
                 return v;
             }
         };

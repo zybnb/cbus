@@ -69,17 +69,23 @@ public class LineActivity extends Activity {
         lat = ex.getDouble("lat");
         lng = ex.getDouble("lng");
 
+        // 笔版排版要紧凑（v1.10）：横屏高度矮（按最少约 240dp 设计），
+        // 顶栏按钮 dp(36)、标题 17sp、到站提示 15sp 单行、底部提示 11sp 单行，
+        // 固定 chrome 约 81dp，横向线路条（约 90dp）加到站提示在 240dp 里装得下。
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(watchMode ? dp(24) : 12, watchMode ? dp(8) : 8, watchMode ? dp(24) : 12, watchMode ? dp(8) : 8);
+        root.setPadding(watchMode ? dp(24) : dp(8), watchMode ? dp(8) : dp(4),
+                watchMode ? dp(24) : dp(8), watchMode ? dp(8) : dp(4));
         root.setBackgroundColor(Color.rgb(240, 240, 240));
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
+        if (!watchMode) header.setGravity(Gravity.CENTER_VERTICAL);
         header.setBackgroundColor(Color.rgb(13, 71, 161));
-        header.setPadding(watchMode ? dp(8) : 10, watchMode ? dp(4) : 6, watchMode ? dp(8) : 10, watchMode ? dp(4) : 6);
+        header.setPadding(watchMode ? dp(8) : dp(8), watchMode ? dp(4) : dp(2),
+                watchMode ? dp(8) : dp(8), watchMode ? dp(4) : dp(2));
         titleTv = new TextView(this);
-        titleTv.setTextSize(watchMode ? 13 : 20);
+        titleTv.setTextSize(watchMode ? 13 : 17);
         titleTv.setSingleLine(true);
         titleTv.setEllipsize(TextUtils.TruncateAt.END);
         titleTv.setTypeface(Typeface.DEFAULT_BOLD);
@@ -89,38 +95,48 @@ public class LineActivity extends Activity {
         dirBtn = new Button(this);
         dirBtn.setText("⇄ 换方向");
         dirBtn.setMinWidth(0);
-        if (watchMode) dirBtn.setTextSize(12);
+        dirBtn.setTextSize(watchMode ? 12 : 14);
         dirBtn.setBackgroundColor(Color.rgb(21, 101, 192));
         dirBtn.setTextColor(Color.WHITE);
         dirBtn.setVisibility(View.GONE); // 有反向线路才显示
         dirBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { switchDirection(); }
         });
-        header.addView(dirBtn);
+        header.addView(dirBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                watchMode ? ViewGroup.LayoutParams.WRAP_CONTENT : dp(36)));
         Button back = new Button(this);
         back.setText("返回");
         back.setMinWidth(0);
-        if (watchMode) back.setTextSize(12);
+        back.setTextSize(watchMode ? 12 : 14);
         back.setBackgroundColor(Color.rgb(21, 101, 192));
         back.setTextColor(Color.WHITE);
         back.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { finish(); }
         });
-        header.addView(back);
+        header.addView(back, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                watchMode ? ViewGroup.LayoutParams.WRAP_CONTENT : dp(36)));
         Button refresh = new Button(this);
         refresh.setText("刷新");
         refresh.setMinWidth(0);
-        if (watchMode) refresh.setTextSize(12);
+        refresh.setTextSize(watchMode ? 12 : 14);
         refresh.setBackgroundColor(Color.rgb(21, 101, 192));
         refresh.setTextColor(Color.WHITE);
         refresh.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { load(true); }
         });
-        header.addView(refresh);
+        header.addView(refresh, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                watchMode ? ViewGroup.LayoutParams.WRAP_CONTENT : dp(36)));
         root.addView(header);
 
         etaTv = new TextView(this);
-        etaTv.setTextSize(watchMode ? 12 : 17);
+        etaTv.setTextSize(watchMode ? 12 : 15);
+        if (!watchMode) {
+            etaTv.setSingleLine(true);
+            etaTv.setEllipsize(TextUtils.TruncateAt.END);
+        }
         etaTv.setTextColor(Color.rgb(0, 90, 160));
         etaTv.setText("正在加载…");
         root.addView(etaTv);
@@ -137,7 +153,11 @@ public class LineActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
         TextView hintTv = new TextView(this);
-        hintTv.setTextSize(watchMode ? 11 : 13);
+        hintTv.setTextSize(11);
+        if (!watchMode) {
+            hintTv.setSingleLine(true);
+            hintTv.setEllipsize(TextUtils.TruncateAt.END);
+        }
         hintTv.setTextColor(Color.DKGRAY);
         hintTv.setGravity(Gravity.CENTER);
         hintTv.setText("点站名改目标站 · 左右滑动看全线");
@@ -285,7 +305,7 @@ public class LineActivity extends Activity {
                 busBox.setOrientation(LinearLayout.VERTICAL);
                 busBox.setGravity(Gravity.CENTER_HORIZONTAL);
                 TextView busIcon = new TextView(LineActivity.this);
-                busIcon.setTextSize(watchMode ? 13 : 16);
+                busIcon.setTextSize(watchMode ? 13 : 14);
                 busIcon.setGravity(Gravity.CENTER);
                 busIcon.setText(b != null ? "🚌" : "");
                 busBox.addView(busIcon);
@@ -297,7 +317,7 @@ public class LineActivity extends Activity {
                 busIdTv.setTextColor(Color.rgb(21, 101, 192));
                 busBox.addView(busIdTv);
                 node.addView(busBox, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, watchMode ? dp(30) : dp(36)));
+                        ViewGroup.LayoutParams.MATCH_PARENT, watchMode ? dp(30) : dp(32)));
 
                 // 圆点行：整段横线 + 圆点压在线上
                 RelativeLayout dotRow = new RelativeLayout(LineActivity.this);
@@ -321,7 +341,7 @@ public class LineActivity extends Activity {
                 // 站名
                 TextView nameTv = new TextView(LineActivity.this);
                 nameTv.setText(s.optString("sn"));
-                nameTv.setTextSize(watchMode ? 12 : 14);
+                nameTv.setTextSize(watchMode ? 12 : 13);
                 nameTv.setGravity(Gravity.CENTER);
                 nameTv.setMaxLines(2);
                 nameTv.setEllipsize(TextUtils.TruncateAt.END);
