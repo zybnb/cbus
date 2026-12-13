@@ -8,12 +8,10 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
-import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ListView;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -21,16 +19,25 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public class SearchActivity extends Activity {
     private EditText input;
     private TextView hintTv;
-    private ListView listView;
-    private ArrayAdapter<String> adapter;
-    private final List<String> labels = new ArrayList<String>();
-    private final List<JSONObject> stations = new ArrayList<JSONObject>();
-    private final List<JSONObject> lines = new ArrayList<JSONObject>(); // 每项一个方向：lineId/lineName/endSn/isSubway
+    private LinearLayout rowsBox;
+    // 结果行：kind 0=站点 1=线路方向 2=分隔提示；data 为站点 JSON 或方向 JSON
+    private static class Row {
+        int kind;
+        String label;
+        JSONObject data;
+        Row(int kind, String label, JSONObject data) {
+            this.kind = kind; this.label = label; this.data = data;
+        }
+    }
+    private final List<Row> rows = new ArrayList<Row>();
+    private int searchSeq = 0; // 防旧搜索回调串进新搜索/新模式
     private int mode = 0; // 0 按站名，1 按线路
     private Button stationModeBtn, lineModeBtn;
     private boolean watchMode = false;
@@ -154,52 +161,17 @@ public class SearchActivity extends Activity {
         hintTv.setText("点一个公交站设为我的站点。地铁站暂无实时数据，不能选。");
         root.addView(hintTv);
 
-        listView = new ListView(this);
-        adapter = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, labels) {
-            @Override
-            public View getView(int position, View convertView, ViewGroup parent) {
-                View v = super.getView(position, convertView, parent);
-                if (v instanceof TextView) {
-                    TextView tv = (TextView) v;
-                    if (watchMode) {
-                        tv.setTextSize(14);
-                    } else {
-                        // 笔版结果行紧凑（v1.10）：15sp + 小内边距，行高约 30dp，
-                        // 列表区约 154dp 能看到 5 行，滑得动也点得中
-                        tv.setTextSize(15);
-                        tv.setPadding(dp(10), dp(6), dp(10), dp(6));
-                    }
-                }
-                return v;
-            }
-        };
-        listView.setAdapter(adapter);
-        listView.setOnItemClickListener(new AdapterView.OnItemClickListener() {
-            @Override
-            public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
-                if (mode == 1) {
-                    openLine(position);
-                    return;
-                }
-                JSONObject s = stations.get(position);
-                if (s.optBoolean("isSubway")) {
-                    Toast.makeText(SearchActivity.this, "地铁暂无实时到站数据，选不了", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                SharedPreferences.Editor e = Api.prefs(SearchActivity.this).edit();
-                e.putString("station_name", s.optString("sn"));
-                e.putString("station_id", s.optString("sId"));
-                e.putLong("station_lat", Double.doubleToLongBits(s.optDouble("lat")));
-                e.putLong("station_lng", Double.doubleToLongBits(s.optDouble("lng")));
-                e.apply();
-                Toast.makeText(SearchActivity.this, "已设为：" + s.optString("sn"), Toast.LENGTH_SHORT).show();
-                finish();
-            }
-        });
-        root.addView(listView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        // v1.12 整屏滚动：模式行/输入框/提示/结果行整页一起滑，不再只有结果区能滑
+        rowsBox = new LinearLayout(this);
+        rowsBox.setOrientation(LinearLayout.VERTICAL);
+        root.addView(rowsBox, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        setContentView(root);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(root, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        setContentView(scroll);
     }
 
     private void setMode(int m) {
@@ -210,10 +182,9 @@ public class SearchActivity extends Activity {
                 ? (watchMode ? "输入线路号" : "输入线路号，如：977、M302、B977")
                 : (watchMode ? "输入站名" : "输入站点名，如：平湖、山厦、华强北"));
         input.setText("");
-        labels.clear();
-        stations.clear();
-        lines.clear();
-        adapter.notifyDataSetChanged();
+        searchSeq++;
+        rows.clear();
+        renderRows();
         hintTv.setText(m == 1 ? "点一条线路看全线到站，目标站默认首站，进去后点站名可改。"
                 : "点一个公交站设为我的站点。地铁站暂无实时数据，不能选。");
     }
@@ -228,8 +199,7 @@ public class SearchActivity extends Activity {
     }
 
     // 按线路：点一个方向，先拉 detail 拿首站当目标站，再进线路页（进去后点站名可改目标站）
-    private void openLine(int position) {
-        final JSONObject d = lines.get(position);
+    private void openLine(final JSONObject d) {
         if (d.optBoolean("isSubway")) {
             Toast.makeText(this, "地铁暂无实时到站数据，选不了", Toast.LENGTH_SHORT).show();
             return;
@@ -276,75 +246,28 @@ public class SearchActivity extends Activity {
     private void search() {
         final String kw = input.getText().toString().trim();
         if (kw.isEmpty()) return;
+        final int searchMode = mode;
+        final int seq = ++searchSeq;
         hintTv.setText("正在搜索…");
-        doSearch(kw, mode, false);
-    }
-
-    // 精确搜索没结果时自动改走模糊搜索（v1.11）：服务器 /v1/search/fuzzy
-    // 返回同样的 JSON 结构（stations/lines 字段一致），打错字也能找到相近的，
-    // 如「山夏」→ 山厦路口。精确有结果时行为和以前完全一样，不走模糊。
-    private void doSearch(final String kw, final int searchMode, final boolean fuzzy) {
-        String path = (fuzzy ? "/v1/search/fuzzy" : "/v1/search")
-                + "?city_id=" + Api.CITY_ID + "&keyword=" + Api.enc(kw);
+        // v1.12 两段合并：精确结果先显示，随后模糊结果去重后追加在后面。
+        // 以前只在精确为空时才走模糊，像「丹竹头」精确有 3 个站（含地铁站），
+        // 模糊里的丹竹头地铁站①②③就永远出不来（Isaac 实测）。
+        String path = "/v1/search?city_id=" + Api.CITY_ID + "&keyword=" + Api.enc(kw);
         Api.fetch(this, path, new Api.Callback() {
             @Override
             public void onOk(JSONObject obj) {
+                if (seq != searchSeq) return;
                 try {
-                    // 当前模式下精确搜索为空 → 自动模糊重试一次
-                    if (!fuzzy) {
-                        JSONArray probe = obj.optJSONArray(searchMode == 1 ? "lines" : "stations");
-                        if (probe == null || probe.length() == 0) {
-                            hintTv.setText("没找到完全匹配的，正在找相近的…");
-                            doSearch(kw, searchMode, true);
-                            return;
-                        }
-                    }
-                    labels.clear();
-                    stations.clear();
-                    lines.clear();
-                    if (searchMode == 1) {
-                        // 按线路：同一线路的两个方向各占一行（lineId/startSn/endSn 都在 directions 里）
-                        JSONArray arr = obj.optJSONArray("lines");
-                        if (arr != null) {
-                            for (int i = 0; i < arr.length(); i++) {
-                                JSONObject l = arr.getJSONObject(i);
-                                JSONArray dirs = l.optJSONArray("directions");
-                                if (dirs == null || dirs.length() == 0) continue;
-                                for (int j = 0; j < dirs.length(); j++) {
-                                    JSONObject dir = dirs.getJSONObject(j);
-                                    JSONObject row = new JSONObject();
-                                    row.put("lineId", dir.optString("lineId"));
-                                    row.put("lineName", l.optString("name"));
-                                    row.put("startSn", dir.optString("startSn"));
-                                    row.put("endSn", dir.optString("endSn"));
-                                    row.put("isSubway", l.optBoolean("isSubway"));
-                                    lines.add(row);
-                                    labels.add(l.optString("name") + " 路 · "
-                                            + dir.optString("startSn") + " → " + dir.optString("endSn")
-                                            + (l.optBoolean("isSubway") ? "（地铁）" : ""));
-                                }
-                            }
-                        }
-                        adapter.notifyDataSetChanged();
-                        hintTv.setText(labels.isEmpty()
-                                ? "没找到这条线路，换个线路号试试"
-                                : (fuzzy ? "没找到完全匹配的，下面是相近的（" + labels.size() + " 个方向）"
-                                        : "找到 " + labels.size() + " 个方向，点一个看全线到站"));
+                    List<Row> exact = parseRows(obj, searchMode);
+                    rows.clear();
+                    rows.addAll(exact);
+                    renderRows();
+                    if (exact.isEmpty()) {
+                        hintTv.setText("没找到完全匹配的，正在找相近的…");
                     } else {
-                        JSONArray arr = obj.optJSONArray("stations");
-                        if (arr != null) {
-                            for (int i = 0; i < arr.length(); i++) {
-                                JSONObject s = arr.getJSONObject(i);
-                                stations.add(s);
-                                labels.add(s.optString("sn") + (s.optBoolean("isSubway") ? "（地铁站）" : "（公交站）"));
-                            }
-                        }
-                        adapter.notifyDataSetChanged();
-                        hintTv.setText(labels.isEmpty()
-                                ? "没找到这个站点，换个关键词试试"
-                                : (fuzzy ? "没找到完全匹配的，下面是相近的（" + labels.size() + " 个站点）"
-                                        : "找到 " + labels.size() + " 个站点，点一个设为我的站点"));
+                        hintTv.setText(foundHint(searchMode, exact.size()));
                     }
+                    fetchFuzzy(kw, searchMode, seq, exact.isEmpty());
                 } catch (Exception e) {
                     hintTv.setText(watchMode ? "解析失败，请重试" : "解析失败：" + e.getMessage());
                 }
@@ -352,15 +275,158 @@ public class SearchActivity extends Activity {
 
             @Override
             public void onErr(String msg) {
-                if (fuzzy) {
-                    // 精确搜索已经确认没结果，模糊又失败就直说没找到
+                if (seq != searchSeq) return;
+                hintTv.setText(watchMode ? "搜索失败，请检查网络" : "搜索失败：" + msg);
+            }
+        });
+    }
+
+    private String foundHint(int searchMode, int n) {
+        return searchMode == 1
+                ? "找到 " + n + " 个方向，点一个看全线到站"
+                : "找到 " + n + " 个站点，点一个设为我的站点";
+    }
+
+    // 模糊结果追加：与已显示的精确结果按 sId（站点）/ lineId（方向）去重
+    private void fetchFuzzy(final String kw, final int searchMode, final int seq,
+                            final boolean exactEmpty) {
+        String path = "/v1/search/fuzzy?city_id=" + Api.CITY_ID + "&keyword=" + Api.enc(kw);
+        Api.fetch(this, path, new Api.Callback() {
+            @Override
+            public void onOk(JSONObject obj) {
+                if (seq != searchSeq) return;
+                try {
+                    Set<String> seen = new HashSet<String>();
+                    for (Row r : rows) {
+                        if (r.kind != 2) seen.add(rowKey(r, searchMode));
+                    }
+                    List<Row> extras = new ArrayList<Row>();
+                    for (Row r : parseRows(obj, searchMode)) {
+                        if (seen.add(rowKey(r, searchMode))) extras.add(r);
+                    }
+                    if (extras.isEmpty()) {
+                        if (exactEmpty) {
+                            hintTv.setText(searchMode == 1
+                                    ? "没找到这条线路，换个线路号试试"
+                                    : "没找到这个站点，换个关键词试试");
+                        }
+                        return;
+                    }
+                    if (!exactEmpty) {
+                        rows.add(new Row(2, "—— 更多相近结果 ——", null));
+                    }
+                    rows.addAll(extras);
+                    renderRows();
+                    int total = 0;
+                    for (Row r : rows) if (r.kind != 2) total++;
+                    hintTv.setText(exactEmpty
+                            ? "没找到完全匹配的，下面是相近的（" + total
+                                    + (searchMode == 1 ? " 个方向）" : " 个站点）")
+                            : foundHint(searchMode, total));
+                } catch (Exception ignored) {
+                    // 模糊追加失败不影响已显示的精确结果
+                }
+            }
+
+            @Override
+            public void onErr(String msg) {
+                if (seq != searchSeq) return;
+                if (exactEmpty) {
                     hintTv.setText(searchMode == 1
                             ? "没找到这条线路，换个线路号试试"
                             : "没找到这个站点，换个关键词试试");
-                } else {
-                    hintTv.setText(watchMode ? "搜索失败，请检查网络" : "搜索失败：" + msg);
                 }
             }
         });
+    }
+
+    private String rowKey(Row r, int searchMode) {
+        if (searchMode == 1) return "L:" + r.data.optString("lineId");
+        String sid = r.data.optString("sId");
+        return "S:" + (sid.isEmpty() ? r.data.optString("sn") : sid);
+    }
+
+    // 把 /v1/search 或 /v1/search/fuzzy 的 JSON 变成结果行（两者结构一致）
+    private List<Row> parseRows(JSONObject obj, int searchMode) throws Exception {
+        List<Row> out = new ArrayList<Row>();
+        if (searchMode == 1) {
+            JSONArray arr = obj.optJSONArray("lines");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject l = arr.getJSONObject(i);
+                    JSONArray dirs = l.optJSONArray("directions");
+                    if (dirs == null || dirs.length() == 0) continue;
+                    for (int j = 0; j < dirs.length(); j++) {
+                        JSONObject dir = dirs.getJSONObject(j);
+                        JSONObject row = new JSONObject();
+                        row.put("lineId", dir.optString("lineId"));
+                        row.put("lineName", l.optString("name"));
+                        row.put("startSn", dir.optString("startSn"));
+                        row.put("endSn", dir.optString("endSn"));
+                        row.put("isSubway", l.optBoolean("isSubway"));
+                        out.add(new Row(1, l.optString("name") + " 路 · "
+                                + dir.optString("startSn") + " → " + dir.optString("endSn")
+                                + (l.optBoolean("isSubway") ? "（地铁·无实时）" : ""), row));
+                    }
+                }
+            }
+        } else {
+            JSONArray arr = obj.optJSONArray("stations");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject st = arr.getJSONObject(i);
+                    // 地铁站也要显示（标明无实时），不能藏起来；点它弹提示
+                    out.add(new Row(0, st.optString("sn")
+                            + (st.optBoolean("isSubway") ? "（地铁·无实时）" : "（公交站）"), st));
+                }
+            }
+        }
+        return out;
+    }
+
+    private void renderRows() {
+        rowsBox.removeAllViews();
+        for (final Row r : rows) {
+            TextView tv = new TextView(this);
+            tv.setText(r.label);
+            if (r.kind == 2) {
+                tv.setTextSize(11);
+                tv.setTextColor(Color.GRAY);
+                tv.setGravity(android.view.Gravity.CENTER);
+                tv.setPadding(dp(10), dp(8), dp(10), dp(2));
+            } else {
+                tv.setTextSize(watchMode ? 14 : 15);
+                tv.setTextColor(Color.BLACK);
+                tv.setBackgroundColor(Color.WHITE);
+                tv.setPadding(dp(10), dp(6), dp(10), dp(6));
+                tv.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { onRowClick(r); }
+                });
+            }
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (r.kind != 2) lp.topMargin = dp(4);
+            rowsBox.addView(tv, lp);
+        }
+    }
+
+    private void onRowClick(Row r) {
+        if (r.kind == 1) {
+            openLine(r.data);
+            return;
+        }
+        JSONObject st = r.data;
+        if (st.optBoolean("isSubway")) {
+            Toast.makeText(this, "地铁暂无实时到站数据，选不了", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        SharedPreferences.Editor e = Api.prefs(this).edit();
+        e.putString("station_name", st.optString("sn"));
+        e.putString("station_id", st.optString("sId"));
+        e.putLong("station_lat", Double.doubleToLongBits(st.optDouble("lat")));
+        e.putLong("station_lng", Double.doubleToLongBits(st.optDouble("lng")));
+        e.apply();
+        Toast.makeText(this, "已设为：" + st.optString("sn"), Toast.LENGTH_SHORT).show();
+        finish();
     }
 }

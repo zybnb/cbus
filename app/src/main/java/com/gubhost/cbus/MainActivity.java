@@ -19,18 +19,15 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ListView;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
-import android.graphics.drawable.ColorDrawable;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -44,8 +41,8 @@ import java.util.Locale;
 public class MainActivity extends Activity {
     private static final int LOC_REQ = 1001;
     private TextView stationTv, statusTv;
-    private ListView listView;
-    private LineAdapter adapter;
+    private ScrollView scrollView;
+    private LinearLayout rowsBox;
     private final List<LineItem> items = new ArrayList<LineItem>();
     private final Handler handler = new Handler();
     private boolean loading = false;
@@ -101,6 +98,8 @@ public class MainActivity extends Activity {
     // ---------- 手表竖屏 UI（TicWatch C2：360×360 圆屏，大字、手动刷新、省电） ----------
 
     private void buildWatchUI() {
+        // v1.12 整屏滚动：整页（站名/状态/按钮/线路行）都在一个 ScrollView 里一起滑，
+        // 不再是固定顶栏 + 只有列表区能滑（Isaac 实测：只有一部分可以往下滑）。
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.rgb(240, 240, 240));
@@ -126,20 +125,6 @@ public class MainActivity extends Activity {
         statusTv.setGravity(Gravity.CENTER);
         statusTv.setTextColor(Color.DKGRAY);
         root.addView(statusTv);
-
-        listView = new ListView(this);
-        listView.setDivider(new ColorDrawable(Color.TRANSPARENT));
-        listView.setDividerHeight(dp(6));
-        adapter = new LineAdapter();
-        listView.setAdapter(adapter);
-        listView.setOnItemClickListener(new AdapterView.OnItemClickListener() {
-            @Override
-            public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
-                openLine(position);
-            }
-        });
-        root.addView(listView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -173,7 +158,17 @@ public class MainActivity extends Activity {
         root.addView(searchBtn, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
 
-        setContentView(root);
+        rowsBox = new LinearLayout(this);
+        rowsBox.setOrientation(LinearLayout.VERTICAL);
+        root.addView(rowsBox, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        scrollView = new ScrollView(this);
+        scrollView.setFillViewport(true);
+        scrollView.setBackgroundColor(Color.rgb(240, 240, 240));
+        scrollView.addView(root, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        setContentView(scrollView);
     }
 
     private void openLine(int position) {
@@ -267,31 +262,41 @@ public class MainActivity extends Activity {
         statusTv.setTextColor(Color.DKGRAY);
         root.addView(statusTv);
 
-        listView = new ListView(this);
-        listView.setDivider(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-        listView.setDividerHeight(dp(4));
-        adapter = new LineAdapter();
-        listView.setAdapter(adapter);
-        listView.setOnItemClickListener(new AdapterView.OnItemClickListener() {
-            @Override
-            public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
-                LineItem it = items.get(position);
-                Intent in = new Intent(MainActivity.this, LineActivity.class);
-                in.putExtra("line_id", it.lineId);
-                in.putExtra("line_name", it.name);
-                in.putExtra("end_sn", it.endSn);
-                in.putExtra("target_order", it.targetOrder);
-                in.putExtra("station_id", it.targetStationId);
-                in.putExtra("station_name", stationName());
-                in.putExtra("lat", stationLat());
-                in.putExtra("lng", stationLng());
-                startActivity(in);
-            }
-        });
-        root.addView(listView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        // v1.12 整屏滚动：顶栏/状态/线路行整页一起滑（跟手表版一样）
+        rowsBox = new LinearLayout(this);
+        rowsBox.setOrientation(LinearLayout.VERTICAL);
+        root.addView(rowsBox, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        setContentView(root);
+        scrollView = new ScrollView(this);
+        scrollView.setFillViewport(true);
+        scrollView.setBackgroundColor(Color.rgb(240, 240, 240));
+        scrollView.addView(root, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        setContentView(scrollView);
+    }
+
+    // 线路行渲染（v1.12 起不用 ListView：行数少，直接往 rowsBox 里加行，
+    // 整页由外层 ScrollView 滚动）。自动刷新重建行时记住并恢复滚动位置，不跳。
+    private void renderRows() {
+        final int y = scrollView != null ? scrollView.getScrollY() : 0;
+        rowsBox.removeAllViews();
+        for (int i = 0; i < items.size(); i++) {
+            final int pos = i;
+            View row = watchMode ? watchRow(i) : penRow(i);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { openLine(pos); }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(watchMode ? 6 : 4);
+            rowsBox.addView(row, lp);
+        }
+        if (scrollView != null && y > 0) {
+            scrollView.post(new Runnable() {
+                @Override public void run() { scrollView.scrollTo(0, y); }
+            });
+        }
     }
 
     @Override
@@ -683,7 +688,7 @@ public class MainActivity extends Activity {
                             }
                         }
                     }
-                    adapter.notifyDataSetChanged();
+                    renderRows();
                     // 记住上次站点（含它在第一条线路上的站序，供下次定位失败时直接用）
                     if (!items.isEmpty()) {
                         prefs().edit().putInt("station_order", items.get(0).targetOrder).apply();
@@ -707,15 +712,10 @@ public class MainActivity extends Activity {
         });
     }
 
-    private class LineAdapter extends ArrayAdapter<LineItem> {
-        LineAdapter() { super(MainActivity.this, 0, items); }
-
-        @Override
-        public View getView(int position, View convertView, ViewGroup parent) {
-            if (watchMode) return watchRow(position, convertView, parent);
+    private View penRow(int position) {
             LinearLayout row;
             TextView lineTv, destTv, etaTv, subTv;
-            if (convertView == null) {
+            {
                 // 笔版行也要紧凑（v1.10）：横屏高度矮，行高约 51dp，
                 // 240dp 高的屏幕上列表区约 177dp，能看到 3 行多、能滑。
                 row = new LinearLayout(MainActivity.this);
@@ -756,14 +756,6 @@ public class MainActivity extends Activity {
                 row.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
                 row.addView(right, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                row.setTag(new TextView[]{lineTv, destTv, etaTv, subTv});
-            } else {
-                row = (LinearLayout) convertView;
-                TextView[] tvs = (TextView[]) row.getTag();
-                lineTv = tvs[0];
-                destTv = tvs[1];
-                etaTv = tvs[2];
-                subTv = tvs[3];
             }
             LineItem it = items.get(position);
             lineTv.setText(it.name + " 路");
@@ -772,14 +764,13 @@ public class MainActivity extends Activity {
             etaTv.setText(eta[0]);
             subTv.setText(eta[1]);
             return row;
-        }
     }
 
     // 手表行：竖排大字，线路号 + 目的地 + 到站时间
-    private View watchRow(int position, View convertView, ViewGroup parent) {
+    private View watchRow(int position) {
         LinearLayout row;
         TextView title, dest, eta;
-        if (convertView == null) {
+        {
             row = new LinearLayout(MainActivity.this);
             row.setOrientation(LinearLayout.VERTICAL);
             row.setBackgroundColor(Color.WHITE);
@@ -798,13 +789,6 @@ public class MainActivity extends Activity {
             row.addView(title);
             row.addView(dest);
             row.addView(eta);
-            row.setTag(new TextView[]{title, dest, eta});
-        } else {
-            row = (LinearLayout) convertView;
-            TextView[] tvs = (TextView[]) row.getTag();
-            title = tvs[0];
-            dest = tvs[1];
-            eta = tvs[2];
         }
         LineItem it = items.get(position);
         title.setText(it.name + " 路");

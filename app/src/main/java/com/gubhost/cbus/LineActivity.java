@@ -14,6 +14,7 @@ import android.widget.Button;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -149,8 +150,9 @@ public class LineActivity extends Activity {
         strip.setPadding(0, dp(4), 0, dp(4));
         stripScroll.addView(strip, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // v1.12 整屏滚动：整页放进 ScrollView，横向条给固定高度（节点约 90dp）
         root.addView(stripScroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+                ViewGroup.LayoutParams.MATCH_PARENT, watchMode ? dp(104) : dp(110)));
 
         TextView hintTv = new TextView(this);
         hintTv.setTextSize(11);
@@ -163,7 +165,12 @@ public class LineActivity extends Activity {
         hintTv.setText("点站名改目标站 · 左右滑动看全线");
         root.addView(hintTv);
 
-        setContentView(root);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(Color.rgb(240, 240, 240));
+        scroll.addView(root, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        setContentView(scroll);
         load(true);
     }
 
