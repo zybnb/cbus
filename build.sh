@@ -21,8 +21,8 @@ export PATH=$JAVA_HOME/bin:$PATH
 SDK=~/android-sdk
 BT=$SDK/build-tools/33.0.2
 PROJ=~/workspace/cbus
-VERSION_CODE=11
-VERSION_NAME=1.10
+VERSION_CODE=12
+VERSION_NAME=1.11
 LIBS="$PROJ/libs"
 GMS_JARS="$LIBS/play-services-location-21.0.1.jar:$LIBS/play-services-base-18.1.0.jar:$LIBS/play-services-basement-18.1.0.jar:$LIBS/play-services-tasks-18.0.2.jar"
 
