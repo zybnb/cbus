@@ -124,6 +124,19 @@
 - 验证（两个 APK 都过）：badging 包名与版本各对（均为 v12/1.11）；zipalign 通过；apksigner verify 通过，证书 SHA-256 指纹仍是 7f9657ca…（全值 7f9657ca2b484fefc72ba90a791c4316cedecd8f67fdd969de942e44763ae7b5）；resources.arsc Stored；笔版 dex 里 com.google.android.gms 引用为 0、表版融合定位类都在；两个 dex 里都有 `/v1/search/fuzzy` 路径和「没找到完全匹配的，下面是相近的」提示串，没有 workers.dev；dexdump 核对 isWatch()：笔版返回 0、表版返回 1。仓库副本（cbus-github）Java/Manifest/build.sh 与源码逐个 diff 一致。
 - 诚实限制：两字同音错字（山夏→山厦）和其它同首字站（山咀头、山水居…）同分，上游没有拼音数据，山厦路口排第 7 而不是第 1，要往下滑一点才能点到；三字以上错字（如华强背、平胡）能排第一。模糊依赖上游 searchMore 的扩列表，变体词在上游扩列表里也找不到的站（如生僻字站名）仍然找不到。真机未测：笔/表上打错字后自动模糊的提示和点选要 Isaac 实测；模糊请求要多等约几秒（上游扇出），他家 WiFi 下的实际耗时未知。
 
+## v1.12 — 2026-12-13（整屏滚动 + 搜索合并模糊结果）
+
+- versionCode 13，versionName 1.12。Isaac 真机试 v1.11 反馈两条：「手表版的界面也是只有一部分可以往下滑，不能整个往下滑，还有搜丹竹头不能出现丹竹头地铁站」（「也是」指词典笔同样）。
+- 问题一根因（代码层面）：三个页面都是固定 chrome（顶栏/状态/按钮/输入行）+ weight-1 的 ListView/横向条，只有列表区能滑；小屏上固定区吃掉大半高度，列表区只剩一条缝，看起来就是「只有一部分能滑」。
+- 整屏滚动修法（MainActivity/SearchActivity/LineActivity，两风味共用）：整页内容放进一个 ScrollView（fillViewport）一起滑；结果/线路行数少（≤约 40），去掉 ListView，改 LinearLayout rowsBox 直接加行、行自带点击监听。主界面 30 秒自动刷新重建行时先记 scrollY、重建后 post 恢复，不跳位置。手表主界面顺带把刷新/定位/换站按钮挪到线路行上方（以前在列表下方，整屏滚动后要滑到底才够得着）；圆屏左右 dp(24) 内边距、小字号不变，笔版 v1.10 紧凑比例不变。搜索页输入框在滚动区内，点它键盘照常弹（Manifest 未设 windowSoftInputMode，系统默认 adjustResize 类行为）。线路页横向条给固定高（表 dp(104)/笔 dp(110)，节点内容约 90dp），横向滑动看全线不变；在横向条上竖滑可能被横向条吃掉手势，页内其它区域竖滑正常。
+- 问题二根因：v1.11 只在精确搜索为空时才调用 `/v1/search/fuzzy`。线上实测 `keyword=丹竹头` 精确回 3 个站（丹竹头 isSubway=true、丹竹头社区、丹竹头立交），不为空，所以模糊永不触发，模糊结果里的丹竹头地铁站①②③（公交站）永远出不来。地铁站本身在旧代码里没有被过滤（标「（地铁站）」显示），问题纯粹是模糊不触发。
+- 搜索合并修法（SearchActivity）：两段式——精确结果一回来先显示，随后每次搜索都再发模糊请求，模糊结果与已显示结果去重（站点按 sId、线路方向按 lineId）后追加；精确有结果时追加部分上方加「—— 更多相近结果 ——」分隔行，精确为空时保持 v1.11 的「没找到完全匹配的，下面是相近的」提示。地铁站/地铁线标签改「（地铁·无实时）」，照常显示，点它弹原有「地铁暂无实时到站数据，选不了」提示；公交站正常可选。加 searchSeq 序号防旧搜索回调串进新搜索/切模式后的页面。Api 的 User-Agent 更新为 Cbus/1.12。
+- 线上合并验证（curl 拉精确+模糊两份 JSON，按 App 同一去重逻辑在本地模拟）：「丹竹头」按站名 → 精确 丹竹头（地铁·无实时）/丹竹头社区/丹竹头立交，追加 丹竹头小学/丹竹头地铁站①/③/②，验收集合齐全；「山夏」精确为空 → 模糊 20 站（山厦路口第 7，与 v1.11 一致）；「977」按线路 → 精确 977 两方向 + B977，追加 97/978/979 等方向。
+- 笔版 `Cbus-Pen.apk`：包名 com.gubhost.cbus，横屏，78,821 字节，SHA-256 `bc9eb8f9ae8c2af25f778caee8196f2dfcc09d8c478621d69301828d3c6f2bef`。
+- 表版 `Cbus-Watch.apk`：包名 com.gubhost.cbus.watch，竖屏，361,445 字节，SHA-256 `9d1f673dace728023a65e0d40c0ee2b91ddd6d9afadf72d043597208f015755a`。
+- 验证（两个 APK 都过）：badging 包名与版本各对（均为 v13/1.12）；zipalign 通过；apksigner verify 通过，证书 SHA-256 指纹仍是 7f9657ca…；resources.arsc Stored；笔版 dex 里 com.google.android.gms 引用为 0，表版融合定位类都在（FusedLocationProviderClient 在 dex 里）；两个 dex 里都有 `/v1/search/fuzzy`、「更多相近结果」、「地铁·无实时」，没有 workers.dev；dexdump 核对 isWatch()：笔版返回 0、表版返回 1。仓库副本（cbus-github）Java/Manifest/build.sh 与源码逐个 diff 一致。
+- 诚实限制：真机未测——整屏滚动的手感、搜索页键盘弹出时输入框位置、线路页横向条上竖滑，都要 Isaac 在表/笔上实测。每次搜索多发一次模糊请求（约几秒），精确结果先出、相近结果后追加，列表会多出一截；按线路搜热门号（如 977）追加方向可达约 30 个，要往下滑。模糊追加失败时静默保留精确结果，不报错。
+
 ## 地铁实时调研
 
 - 2026-12-05：深圳版深研，结论是无公开实时接口，唯一真实时在官方小程序/App，无公开 API。见 `docs/metro-realtime-shenzhen-20261205.md`
