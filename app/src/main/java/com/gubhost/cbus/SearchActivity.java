@@ -277,15 +277,32 @@ public class SearchActivity extends Activity {
         final String kw = input.getText().toString().trim();
         if (kw.isEmpty()) return;
         hintTv.setText("正在搜索…");
-        String path = "/v1/search?city_id=" + Api.CITY_ID + "&keyword=" + Api.enc(kw);
+        doSearch(kw, mode, false);
+    }
+
+    // 精确搜索没结果时自动改走模糊搜索（v1.11）：服务器 /v1/search/fuzzy
+    // 返回同样的 JSON 结构（stations/lines 字段一致），打错字也能找到相近的，
+    // 如「山夏」→ 山厦路口。精确有结果时行为和以前完全一样，不走模糊。
+    private void doSearch(final String kw, final int searchMode, final boolean fuzzy) {
+        String path = (fuzzy ? "/v1/search/fuzzy" : "/v1/search")
+                + "?city_id=" + Api.CITY_ID + "&keyword=" + Api.enc(kw);
         Api.fetch(this, path, new Api.Callback() {
             @Override
             public void onOk(JSONObject obj) {
                 try {
+                    // 当前模式下精确搜索为空 → 自动模糊重试一次
+                    if (!fuzzy) {
+                        JSONArray probe = obj.optJSONArray(searchMode == 1 ? "lines" : "stations");
+                        if (probe == null || probe.length() == 0) {
+                            hintTv.setText("没找到完全匹配的，正在找相近的…");
+                            doSearch(kw, searchMode, true);
+                            return;
+                        }
+                    }
                     labels.clear();
                     stations.clear();
                     lines.clear();
-                    if (mode == 1) {
+                    if (searchMode == 1) {
                         // 按线路：同一线路的两个方向各占一行（lineId/startSn/endSn 都在 directions 里）
                         JSONArray arr = obj.optJSONArray("lines");
                         if (arr != null) {
@@ -311,7 +328,8 @@ public class SearchActivity extends Activity {
                         adapter.notifyDataSetChanged();
                         hintTv.setText(labels.isEmpty()
                                 ? "没找到这条线路，换个线路号试试"
-                                : "找到 " + labels.size() + " 个方向，点一个看全线到站");
+                                : (fuzzy ? "没找到完全匹配的，下面是相近的（" + labels.size() + " 个方向）"
+                                        : "找到 " + labels.size() + " 个方向，点一个看全线到站"));
                     } else {
                         JSONArray arr = obj.optJSONArray("stations");
                         if (arr != null) {
@@ -324,7 +342,8 @@ public class SearchActivity extends Activity {
                         adapter.notifyDataSetChanged();
                         hintTv.setText(labels.isEmpty()
                                 ? "没找到这个站点，换个关键词试试"
-                                : "找到 " + labels.size() + " 个站点，点一个设为我的站点");
+                                : (fuzzy ? "没找到完全匹配的，下面是相近的（" + labels.size() + " 个站点）"
+                                        : "找到 " + labels.size() + " 个站点，点一个设为我的站点"));
                     }
                 } catch (Exception e) {
                     hintTv.setText(watchMode ? "解析失败，请重试" : "解析失败：" + e.getMessage());
@@ -333,7 +352,14 @@ public class SearchActivity extends Activity {
 
             @Override
             public void onErr(String msg) {
-                hintTv.setText(watchMode ? "搜索失败，请检查网络" : "搜索失败：" + msg);
+                if (fuzzy) {
+                    // 精确搜索已经确认没结果，模糊又失败就直说没找到
+                    hintTv.setText(searchMode == 1
+                            ? "没找到这条线路，换个线路号试试"
+                            : "没找到这个站点，换个关键词试试");
+                } else {
+                    hintTv.setText(watchMode ? "搜索失败，请检查网络" : "搜索失败：" + msg);
+                }
             }
         });
     }
